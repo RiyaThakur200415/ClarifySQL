@@ -22,9 +22,14 @@ class ClarifySQLState(TypedDict):
     error: str | None
     retries: int
     chat_reply: str
+    history: list[dict]
 
 def retrieve_node(state: ClarifySQLState) -> dict:
-    rag_res = retrieve_relevant_context(state["question"])
+    history = state.get("history" , [])
+    search_query = state['question']
+    if history:
+        search_query = f"{history[-1]['question']} {state['question']}"
+    rag_res = retrieve_relevant_context(search_query)
     return {
         "matched_tables": rag_res["matched_tables"],
         "schema_context": rag_res["context_text"],

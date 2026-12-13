@@ -5,10 +5,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from google.genai import types
 from langgraph.types import Command
 from pydantic import BaseModel
+from db.csv_loader import import_csv_to_sqlite
 
 from db.schema_loader import BUSINESS_DEFINITIONS, get_schema_documents
 from engine.graph import clarify_graph
 from engine.llm_utils import generate_with_retry
+
+import sqlite3
+from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schema_documents
+from rag.faiss_retriever import build_faiss_index
 
 load_dotenv()
 
@@ -26,6 +31,7 @@ app.add_middleware(
 class AskRequest(BaseModel):
     question: str
     thread_id: str | None = None
+    history: list[dict] = []
 
 class ClarificationAnswer(BaseModel):
     question: str
@@ -82,7 +88,10 @@ def ask_question(req: AskRequest) -> dict:
     config = {"configurable": {"thread_id": thread_id}}
 
     result = clarify_graph.invoke(
-        {"question": req.question, "clarifications": [], "retries": 0},
+        {"question": req.question, 
+         "clarifications": [],
+        "retries": 0,
+        "history": req.history,},
         config=config,
     )
     return _format_graph_response(result, thread_id)
@@ -120,3 +129,43 @@ async def transcribe_voice(file: UploadFile = File(...)) -> TranscriptionResult:
         ),
     )
     return response.parsed
+
+@app.post("/upload-csv")
+async def upload_csv(file: UploadFile = File(...)) -> dict:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Please upload a valid .csv file.")
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+
+    try:
+        info = import_csv_to_sqlite(file.filename, file_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {
+        "message": f"Uploaded '{info['table_name']}' ({info['row_count']} rows).",
+        "table_name": info["table_name"],
+        "row_count": info["row_count"],
+        "tables": get_schema_documents(),
+        "business_definitions": BUSINESS_DEFINITIONS,
+    }
+
+@app.delete("/table/{table_name}")
+def delete_custom_table(table_name: str) -> dict:
+    if table_name in TABLE_DESCRIPTIONS:
+        raise HTTPException(status_code=403, detail="Cannot delete built-in tables.")
+
+    conn = sqlite3.connect("ecommerce.db")
+    cur = conn.cursor()
+    cur.execute(f'DROP TABLE IF EXISTS "{table_name}"')
+    conn.commit()
+    conn.close()
+
+    build_faiss_index()
+    return {
+        "message": f"Deleted custom table '{table_name}'.",
+        "tables": get_schema_documents(),
+        "business_definitions": BUSINESS_DEFINITIONS,
+    }
