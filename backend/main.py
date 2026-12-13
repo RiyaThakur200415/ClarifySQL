@@ -1,0 +1,122 @@
+import uuid
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from google.genai import types
+from langgraph.types import Command
+from pydantic import BaseModel
+
+from db.schema_loader import BUSINESS_DEFINITIONS, get_schema_documents
+from engine.graph import clarify_graph
+from engine.llm_utils import generate_with_retry
+
+load_dotenv()
+
+app = FastAPI(title="ClarifySQL API")
+
+# Allow the React (Vite) dev server to call this API
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class AskRequest(BaseModel):
+    question: str
+    thread_id: str | None = None
+
+class ClarificationAnswer(BaseModel):
+    question: str
+    answer: str
+
+class ClarifyRequest(BaseModel):
+    thread_id: str
+    answers: list[ClarificationAnswer]
+
+class TranscriptionResult(BaseModel):
+    detected_language: str
+    original_transcript: str
+    english_text: str
+
+def _format_graph_response(result: dict, thread_id: str) -> dict:
+    if "__interrupt__" in result:
+        payload = result["__interrupt__"][0].value
+        return {
+            "status": "needs_clarification",
+            "thread_id": thread_id,
+            "reason": payload["reason"],
+            "questions": payload["questions"],
+            "matched_tables": payload.get("matched_tables", []),
+        }
+
+    if result.get("status") == "chat":
+        return {
+            "status": "chat",
+            "thread_id": thread_id,
+            "reply": result.get("chat_reply", "Hello! How can I help you today?"),
+        }
+
+    return {
+        "status": "completed",
+        "thread_id": thread_id,
+        "matched_tables": result.get("matched_tables", []),
+        "sql": result.get("sql", ""),
+        "explanation": result.get("explanation", ""),
+        "columns": result.get("columns", []),
+        "rows": result.get("rows", []),
+        "error": result.get("error"),
+    }
+
+@app.get("/schema")
+def get_schema() -> dict:
+    return {
+        "tables": get_schema_documents(),
+        "business_definitions": BUSINESS_DEFINITIONS,
+    }
+
+@app.post("/ask")
+def ask_question(req: AskRequest) -> dict:
+    thread_id = req.thread_id or str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+
+    result = clarify_graph.invoke(
+        {"question": req.question, "clarifications": [], "retries": 0},
+        config=config,
+    )
+    return _format_graph_response(result, thread_id)
+
+@app.post("/clarify")
+def submit_clarification(req: ClarifyRequest) -> dict:
+    config = {"configurable": {"thread_id": req.thread_id}}
+    answers_payload = [a.model_dump() for a in req.answers]
+
+    result = clarify_graph.invoke(Command(resume=answers_payload), config=config)
+    return _format_graph_response(result, req.thread_id)
+
+@app.post("/transcribe", response_model=TranscriptionResult)
+async def transcribe_voice(file: UploadFile = File(...)) -> TranscriptionResult:
+    audio_bytes = await file.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio file.")
+
+    # Strip codec suffix (e.g., "audio/webm;codecs=opus" -> "audio/webm")
+    mime_type = (file.content_type or "audio/webm").split(";")[0]
+    audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
+
+    prompt = (
+        "Listen to this audio clip. Detect the spoken language, transcribe it verbatim "
+        "in the original language, and translate it into natural English suitable as a "
+        "database analytics question."
+    )
+    response = generate_with_retry(
+        model="gemini-3.5-flash-lite",
+        contents=[prompt, audio_part],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=TranscriptionResult,
+            temperature=0.0,
+        ),
+    )
+    return response.parsed
