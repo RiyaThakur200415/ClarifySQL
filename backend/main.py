@@ -1,4 +1,5 @@
 import uuid
+import time
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +17,7 @@ from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schem
 from rag.faiss_retriever import build_faiss_index
 
 load_dotenv()
+BUILTIN_RULE_COUNT = len(BUSINESS_DEFINITIONS)
 
 app = FastAPI(title="ClarifySQL API")
 
@@ -41,12 +43,16 @@ class ClarifyRequest(BaseModel):
     thread_id: str
     answers: list[ClarificationAnswer]
 
+class RuleRequest(BaseModel):
+    title: str
+    definition: str    
+
 class TranscriptionResult(BaseModel):
     detected_language: str
     original_transcript: str
     english_text: str
 
-def _format_graph_response(result: dict, thread_id: str) -> dict:
+def _format_graph_response(result: dict, thread_id: str , latency_ms: int | None = None) -> dict:
     if "__interrupt__" in result:
         payload = result["__interrupt__"][0].value
         return {
@@ -73,6 +79,8 @@ def _format_graph_response(result: dict, thread_id: str) -> dict:
         "columns": result.get("columns", []),
         "rows": result.get("rows", []),
         "error": result.get("error"),
+        "latency_ms": latency_ms,
+        "retries": result.get("retries", 0),
     }
 
 @app.get("/schema")
@@ -87,22 +95,26 @@ def ask_question(req: AskRequest) -> dict:
     thread_id = req.thread_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
 
+    start = time.perf_counter()
     result = clarify_graph.invoke(
         {"question": req.question, 
          "clarifications": [],
-        "retries": 0,
-        "history": req.history,},
+         "retries": 0,
+         "history": req.history,},
         config=config,
     )
-    return _format_graph_response(result, thread_id)
+    latency_ms = round((time.perf_counter() - start) * 1000)
+    return _format_graph_response(result, thread_id , latency_ms)
 
 @app.post("/clarify")
 def submit_clarification(req: ClarifyRequest) -> dict:
     config = {"configurable": {"thread_id": req.thread_id}}
     answers_payload = [a.model_dump() for a in req.answers]
 
+    start = time.perf_counter()
     result = clarify_graph.invoke(Command(resume=answers_payload), config=config)
-    return _format_graph_response(result, req.thread_id)
+    latency_ms = round((time.perf_counter() - start) * 1000)
+    return _format_graph_response(result, req.thread_id , latency_ms)
 
 @app.post("/transcribe", response_model=TranscriptionResult)
 async def transcribe_voice(file: UploadFile = File(...)) -> TranscriptionResult:
@@ -166,6 +178,37 @@ def delete_custom_table(table_name: str) -> dict:
     build_faiss_index()
     return {
         "message": f"Deleted custom table '{table_name}'.",
+        "tables": get_schema_documents(),
+        "business_definitions": BUSINESS_DEFINITIONS,
+    }
+
+@app.post("/rules")
+def add_business_rule(req: RuleRequest) -> dict:
+    title = req.title.strip()
+    definition = req.definition.strip()
+    if not title or not definition:
+        raise HTTPException(status_code=400, detail="Both title and definition are required.")
+
+    BUSINESS_DEFINITIONS.append(f"{title}: {definition}")
+    build_faiss_index()
+
+    return {
+        "tables": get_schema_documents(),
+        "business_definitions": BUSINESS_DEFINITIONS,
+    }
+
+
+@app.delete("/rules/{rule_index}")
+def delete_business_rule(rule_index: int) -> dict:
+    if rule_index < BUILTIN_RULE_COUNT:
+        raise HTTPException(status_code=403, detail="Cannot delete built-in business rules.")
+    if rule_index >= len(BUSINESS_DEFINITIONS):
+        raise HTTPException(status_code=404, detail="Business rule not found.")
+
+    BUSINESS_DEFINITIONS.pop(rule_index)
+    build_faiss_index()
+
+    return {
         "tables": get_schema_documents(),
         "business_definitions": BUSINESS_DEFINITIONS,
     }
