@@ -14,6 +14,7 @@ import {
   Upload,
   Loader2,
   Trash2,
+  Plus,
 } from "lucide-react";
 
 const SAMPLE_QUESTIONS = [
@@ -25,6 +26,7 @@ const SAMPLE_QUESTIONS = [
 
 const RULE_ICONS = [Database, Users, Truck, Tag];
 
+// Built-in e-commerce tables are protected from deletion; anything else is a custom CSV
 const BUILTIN_TABLES = new Set([
   "customers",
   "orders",
@@ -35,22 +37,49 @@ const BUILTIN_TABLES = new Set([
   "support_tickets",
 ]);
 
+// Number of default business rules loaded at backend startup (protected from deletion)
+const BUILTIN_RULE_COUNT = 4;
+
 export default function SchemaSidebar({
   schema,
   onSelectSample,
   onUploadCsv,
   isUploadingCsv,
   onDeleteTable,
+  onAddRule,
+  onDeleteRule,
 }) {
   const [openTable, setOpenTable] = useState("customers");
+
+  // Local state for the "+ Add Rule" inline form
+  const [showRuleForm, setShowRuleForm] = useState(false);
+  const [ruleTitle, setRuleTitle] = useState("");
+  const [ruleDef, setRuleDef] = useState("");
+  const [savingRule, setSavingRule] = useState(false);
+
   const fileInputRef = useRef(null);
 
+  // Trigger CSV upload and clear input value so the same file can be re-uploaded if needed
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file && onUploadCsv) {
       onUploadCsv(file);
     }
     e.target.value = "";
+  };
+
+  // Submit a new business rule to POST /rules and reset the form on success
+  const handleSaveRule = async (e) => {
+    e.preventDefault();
+    if (!ruleTitle.trim() || !ruleDef.trim() || !onAddRule) return;
+    setSavingRule(true);
+    const ok = await onAddRule(ruleTitle, ruleDef);
+    setSavingRule(false);
+    if (ok) {
+      setRuleTitle("");
+      setRuleDef("");
+      setShowRuleForm(false);
+    }
   };
 
   return (
@@ -65,13 +94,15 @@ export default function SchemaSidebar({
             <Database className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="font-bold text-lg tracking-tight text-white">ClarifySQL</h1>
+            <h1 className="font-bold text-lg tracking-tight text-white">
+              ClarifySQL
+            </h1>
             <p className="text-xs text-slate-400">LangGraph + FAISS RAG</p>
           </div>
         </div>
       </div>
 
-      {/* Scrollable Schema + Rules */}
+      {/* Scrollable Sidebar Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         {/* Sample Questions */}
         <div>
@@ -93,7 +124,7 @@ export default function SchemaSidebar({
           </div>
         </div>
 
-        {/* Live Tables */}
+        {/* Live Database Tables + CSV Upload */}
         <div>
           <div className="flex items-center justify-between mb-2.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -121,6 +152,7 @@ export default function SchemaSidebar({
               {isUploadingCsv ? "Uploading..." : "Upload CSV"}
             </button>
           </div>
+
           <div className="space-y-1.5">
             {schema.tables.map((table) => {
               const tableName = table.table_name || table.name;
@@ -173,8 +205,13 @@ export default function SchemaSidebar({
                   {isOpen && (
                     <div className="px-3 pb-3 pt-1.5 space-y-1.5 border-t border-slate-800/80 bg-slate-950/40">
                       {table.columns.map((col) => (
-                        <div key={col.name} className="flex items-center justify-between text-xs">
-                          <span className="font-mono text-slate-300">{col.name}</span>
+                        <div
+                          key={col.name}
+                          className="flex items-center justify-between text-xs"
+                        >
+                          <span className="font-mono text-slate-300">
+                            {col.name}
+                          </span>
                           <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
                             {col.type}
                           </span>
@@ -188,29 +225,93 @@ export default function SchemaSidebar({
           </div>
         </div>
 
-        {/* Business Definitions */}
+        {/* Business Definitions + Custom Rule Editor */}
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
-            <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-            Business Rules
-          </p>
+          <div className="flex items-center justify-between mb-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+              Business Rules
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowRuleForm((prev) => !prev)}
+              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-600/35 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              Add Rule
+            </button>
+          </div>
+
+          {/* Inline dark form for adding a domain rule that gets embedded into FAISS */}
+          {showRuleForm && (
+            <form
+              onSubmit={handleSaveRule}
+              className="mb-3 p-3 rounded-xl bg-slate-900 border border-slate-700 space-y-2"
+            >
+              <input
+                type="text"
+                value={ruleTitle}
+                onChange={(e) => setRuleTitle(e.target.value)}
+                placeholder="Rule name (e.g., High ROI)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <textarea
+                rows={2}
+                value={ruleDef}
+                onChange={(e) => setRuleDef(e.target.value)}
+                placeholder="Definition (e.g., revenue_generated / ad_spend > 3)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowRuleForm(false)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRule || !ruleTitle.trim() || !ruleDef.trim()}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white cursor-pointer"
+                >
+                  {savingRule ? "Indexing..." : "Save Rule"}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="space-y-2">
             {schema.business_definitions.map((rule, i) => {
               const [title, ...rest] = rule.split(":");
               const body = rest.join(":").trim();
               const Icon = RULE_ICONS[i % RULE_ICONS.length];
+              const isCustomRule = i >= BUILTIN_RULE_COUNT;
+
               return (
                 <div
                   key={i}
-                  className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800"
+                  className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800"
                 >
-                  <span className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0 mt-0.5">
-                    <Icon className="w-3.5 h-3.5" />
-                  </span>
-                  <div className="text-xs leading-relaxed">
-                    <p className="font-semibold text-slate-100">{title}</p>
-                    {body && <p className="text-slate-400 mt-0.5">{body}</p>}
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0 mt-0.5">
+                      <Icon className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="text-xs leading-relaxed min-w-0">
+                      <p className="font-semibold text-slate-100">{title}</p>
+                      {body && <p className="text-slate-400 mt-0.5">{body}</p>}
+                    </div>
                   </div>
+                  {isCustomRule && (
+                    <button
+                      type="button"
+                      title="Delete custom rule"
+                      onClick={() => onDeleteRule?.(i)}
+                      className="p-1 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               );
             })}

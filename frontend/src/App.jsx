@@ -28,6 +28,33 @@ export default function App() {
     business_definitions: [],
   });
 
+  // Persist pinned queries in browser localStorage across refreshes and New Chat
+  const [pinnedQueries, setPinnedQueries] = useState(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem("clarifysql_pinned_queries") || "[]"
+      );
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(
+      "clarifysql_pinned_queries",
+      JSON.stringify(pinnedQueries)
+    );
+  }, [pinnedQueries]);
+
+  const togglePinQuery = (question) => {
+    if (!question) return;
+    setPinnedQueries((prev) =>
+      prev.includes(question)
+        ? prev.filter((q) => q !== question)
+        : [question, ...prev]
+    );
+  };
+
   const messagesEndRef = useRef(null);
 
   const fetchSchema = async () => {
@@ -164,7 +191,6 @@ export default function App() {
     );
 
     if (!allAnswered) {
-      // Save partial selection when there are multiple clarification questions
       setMessages((prev) =>
         prev.map((m, idx) =>
           idx === msgIndex ? { ...m, selectedAnswers: nextAnswers } : m
@@ -173,7 +199,6 @@ export default function App() {
       return;
     }
 
-    // All questions answered: mark resolved and resume the LangGraph workflow
     const answersPayload = targetMsg.questions.map((q) => ({
       question: q.question,
       answer: nextAnswers[q.question],
@@ -240,7 +265,6 @@ export default function App() {
 
       const data = await res.json();
 
-      // Update sidebar directly from /upload-csv response
       setSchema({
         tables: data.tables || [],
         business_definitions: data.business_definitions || [],
@@ -321,6 +345,56 @@ export default function App() {
     }
   };
 
+  const handleAddRule = async (title, definition) => {
+    try {
+      const res = await fetch(`${API_BASE}/rules`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, definition }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Failed to add rule (${res.status})`);
+      }
+      const data = await res.json();
+      setSchema({
+        tables: data.tables || [],
+        business_definitions: data.business_definitions || [],
+      });
+      return true;
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "error", content: `Rule error: ${err.message}` },
+      ]);
+      return false;
+    }
+  };
+
+  const handleDeleteRule = async (ruleIndex) => {
+    try {
+      const res = await fetch(`${API_BASE}/rules/${ruleIndex}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          errData.detail || `Failed to delete rule (${res.status})`
+        );
+      }
+      const data = await res.json();
+      setSchema({
+        tables: data.tables || [],
+        business_definitions: data.business_definitions || [],
+      });
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "error", content: `Rule error: ${err.message}` },
+      ]);
+    }
+  };
+
   return (
     <div className="h-screen flex bg-slate-50 text-slate-900 overflow-hidden">
       {/* Left Sidebar */}
@@ -330,6 +404,10 @@ export default function App() {
         onUploadCsv={handleUploadCsv}
         isUploadingCsv={uploadingCsv}
         onDeleteTable={handleDeleteTable}
+        onAddRule={handleAddRule}
+        onDeleteRule={handleDeleteRule}
+        pinnedQueries={pinnedQueries}
+        onUnpinQuery={togglePinQuery}
       />
 
       {/* Main Workspace */}
@@ -608,7 +686,20 @@ export default function App() {
                 }
 
                 if (msg.role === "result") {
-                  return <ResultCard key={idx} data={msg.data} />;
+                  const prevUser = [...messages]
+                    .slice(0, idx)
+                    .reverse()
+                    .find((m) => m.role === "user");
+                  const qText = prevUser?.content || "";
+                  return (
+                    <ResultCard
+                      key={idx}
+                      data={msg.data}
+                      question={qText}
+                      isPinned={pinnedQueries.includes(qText)}
+                      onTogglePin={togglePinQuery}
+                    />
+                  );
                 }
 
                 return null;
@@ -636,8 +727,13 @@ export default function App() {
             className="max-w-3xl mx-auto flex items-center gap-2 bg-white border border-slate-200 rounded-2xl p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400 transition-all"
           >
             <VoiceRecorder
-              onTranscript={(text) => handleSend(text)}
-              onTranscribed={(text) => handleSend(text)}
+              onTranscribed={(payload) => {
+                const text =
+                  typeof payload === "string"
+                    ? payload
+                    : payload?.english_text || payload?.original_transcript || "";
+                if (text) handleSend(text);
+              }}
               disabled={loading}
             />
             <input

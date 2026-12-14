@@ -9,6 +9,11 @@ import {
   TrendingUp,
   Table2,
   Download,
+  ShieldCheck,
+  Clock,
+  RefreshCw,
+  PieChart as PieIcon,
+  Bookmark,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -16,6 +21,8 @@ import {
   Bar,
   LineChart,
   Line,
+  PieChart,
+  Pie,
   XAxis,
   YAxis,
   Tooltip,
@@ -33,7 +40,7 @@ const CHART_COLORS = [
   "#ec4899", // Pink
 ];
 
-export default function ResultCard({ data }) {
+export default function ResultCard({ data, question, isPinned, onTogglePin }) {
   const [showSql, setShowSql] = useState(false);
   const [copied, setCopied] = useState(false);
   const [chartType, setChartType] = useState("bar");
@@ -45,6 +52,8 @@ export default function ResultCard({ data }) {
     columns = [],
     rows = [],
     error,
+    latency_ms,
+    retries = 0,
   } = data;
 
   const copySql = () => {
@@ -53,6 +62,7 @@ export default function ResultCard({ data }) {
     setTimeout(() => setCopied(false), 1500);
   };
 
+  // Client-side RFC-4180 CSV export so commas/quotes in cells don't break Excel columns
   const exportCsv = () => {
     if (!rows.length) return;
 
@@ -86,9 +96,59 @@ export default function ResultCard({ data }) {
       !col.toLowerCase().endsWith("_id")
   );
   const canChart = rows.length >= 2 && labelCol && numericCols.length > 0;
+  const isSingleKpi =
+    rows.length === 1 && columns.length >= 1 && columns.length <= 4;
+
+  // Total across all slices for the donut center and percentage shares
+  const pieTotal = canChart
+    ? rows.reduce((sum, r) => sum + (Number(r[numericCols[0]]) || 0), 0)
+    : 0;
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
+      {/* Execution Trace Strip + Pin Button */}
+      <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100">
+        {sql && !error && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            sqlglot Verified
+          </span>
+        )}
+        {matched_tables.length > 0 && (
+          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+            FAISS: {matched_tables.length}{" "}
+            {matched_tables.length === 1 ? "table" : "tables"}
+          </span>
+        )}
+        {latency_ms != null && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+            <Clock className="w-3 h-3" />
+            {(latency_ms / 1000).toFixed(2)}s
+          </span>
+        )}
+        {retries > 0 && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            <RefreshCw className="w-3 h-3" />
+            Self-corrected ({retries}x)
+          </span>
+        )}
+        {question && onTogglePin && (
+          <button
+            type="button"
+            onClick={() => onTogglePin(question)}
+            title={isPinned ? "Unpin query" : "Pin query to sidebar"}
+            className={`ml-auto inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${
+              isPinned
+                ? "bg-indigo-600 text-white border-indigo-600"
+                : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-600"
+            }`}
+          >
+            <Bookmark className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
+            {isPinned ? "Pinned" : "Pin"}
+          </button>
+        )}
+      </div>
+
       {/* RAG Matched Tables + Summary */}
       <div className="space-y-2">
         {matched_tables.length > 0 && (
@@ -112,6 +172,32 @@ export default function ResultCard({ data }) {
       {error && (
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
           Query Error: {error}
+        </div>
+      )}
+
+      {/* Single-Row KPI Stat Cards */}
+      {isSingleKpi && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {columns.map((col) => {
+            const rawVal = rows[0][col];
+            const displayVal =
+              typeof rawVal === "number"
+                ? rawVal.toLocaleString(undefined, { maximumFractionDigits: 2 })
+                : rawVal ?? "—";
+            return (
+              <div
+                key={col}
+                className="rounded-xl bg-gradient-to-br from-indigo-50/80 to-white border border-indigo-100 px-4 py-3"
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {col.replace(/_/g, " ")}
+                </p>
+                <p className="text-2xl font-bold text-indigo-700 mt-1">
+                  {displayVal}
+                </p>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -201,7 +287,7 @@ export default function ResultCard({ data }) {
         )
       )}
 
-      {/* Auto-Chart with Bar/Line Switcher */}
+      {/* Auto-Chart with Bar/Line/Pie Switcher */}
       {canChart && (
         <div className="pt-2 space-y-2">
           <div className="flex items-center justify-between">
@@ -234,72 +320,176 @@ export default function ResultCard({ data }) {
                 <TrendingUp className="w-3.5 h-3.5" />
                 Line
               </button>
+              {numericCols.length === 1 && (
+                <button
+                  type="button"
+                  onClick={() => setChartType("pie")}
+                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                    chartType === "pie"
+                      ? "bg-white text-indigo-600 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <PieIcon className="w-3.5 h-3.5" />
+                  Pie
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="h-56 w-full bg-slate-50 rounded-xl p-3 border border-slate-200">
-            <ResponsiveContainer width="100%" height="100%">
-              {chartType === "bar" ? (
-                <BarChart data={rows}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#e2e8f0"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey={labelCol}
-                    tick={{ fontSize: 12, fill: "#64748b" }}
-                  />
-                  <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
-                  <Tooltip cursor={{ fill: "#f1f5f9" }} />
-                  {numericCols.length > 1 && <Legend />}
-                  {numericCols.map((col, idx) => (
-                    <Bar
-                      key={col}
-                      dataKey={col}
-                      fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                      radius={[6, 6, 0, 0]}
-                    >
-                      {numericCols.length === 1 &&
-                        rows.map((_, rIdx) => (
+          <div
+            className={`${
+              chartType === "pie" ? "min-h-64" : "h-56"
+            } w-full bg-slate-50 rounded-xl p-4 border border-slate-200`}
+          >
+            {chartType === "pie" && numericCols.length === 1 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
+                <div className="relative h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Tooltip
+                        formatter={(val) => [
+                          Number(val).toLocaleString(undefined, {
+                            maximumFractionDigits: 2,
+                          }),
+                          numericCols[0].replace(/_/g, " "),
+                        ]}
+                        contentStyle={{
+                          borderRadius: "10px",
+                          border: "1px solid #e2e8f0",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Pie
+                        data={rows}
+                        dataKey={numericCols[0]}
+                        nameKey={labelCol}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={56}
+                        outerRadius={86}
+                        paddingAngle={3}
+                        cornerRadius={5}
+                      >
+                        {rows.map((_, rIdx) => (
                           <Cell
                             key={rIdx}
                             fill={CHART_COLORS[rIdx % CHART_COLORS.length]}
                           />
                         ))}
-                    </Bar>
-                  ))}
-                </BarChart>
-              ) : (
-                <LineChart data={rows}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#e2e8f0"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey={labelCol}
-                    tick={{ fontSize: 12, fill: "#64748b" }}
-                  />
-                  <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
-                  <Tooltip />
-                  {numericCols.length > 1 && <Legend />}
-                  {numericCols.map((col, idx) => (
-                    <Line
-                      key={col}
-                      type="monotone"
-                      dataKey={col}
-                      stroke={CHART_COLORS[idx % CHART_COLORS.length]}
-                      strokeWidth={2.5}
-                      dot={{
-                        r: 4,
-                        fill: CHART_COLORS[idx % CHART_COLORS.length],
-                      }}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
+                    <span className="text-lg font-bold text-slate-800">
+                      {pieTotal.toLocaleString(undefined, {
+                        maximumFractionDigits: 1,
+                      })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 pr-2">
+                  {rows.map((row, rIdx) => {
+                    const val = Number(row[numericCols[0]]) || 0;
+                    const pct = pieTotal
+                      ? ((val / pieTotal) * 100).toFixed(1)
+                      : "0.0";
+                    return (
+                      <div
+                        key={rIdx}
+                        className="flex items-center gap-2 text-xs"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor:
+                              CHART_COLORS[rIdx % CHART_COLORS.length],
+                          }}
+                        />
+                        <span className="text-slate-700">
+                          <span className="font-medium">{row[labelCol]}</span>
+                          <span className="text-slate-500 font-mono">
+                            {" — "}
+                            {val.toLocaleString(undefined, {
+                              maximumFractionDigits: 1,
+                            })}{" "}
+                            <span className="text-slate-400">({pct}%)</span>
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                {chartType === "bar" ? (
+                  <BarChart data={rows}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="#e2e8f0"
+                      vertical={false}
                     />
-                  ))}
-                </LineChart>
-              )}
-            </ResponsiveContainer>
+                    <XAxis
+                      dataKey={labelCol}
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                    />
+                    <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                    <Tooltip cursor={{ fill: "#f1f5f9" }} />
+                    {numericCols.length > 1 && <Legend />}
+                    {numericCols.map((col, idx) => (
+                      <Bar
+                        key={col}
+                        dataKey={col}
+                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                        radius={[6, 6, 0, 0]}
+                      >
+                        {numericCols.length === 1 &&
+                          rows.map((_, rIdx) => (
+                            <Cell
+                              key={rIdx}
+                              fill={CHART_COLORS[rIdx % CHART_COLORS.length]}
+                            />
+                          ))}
+                      </Bar>
+                    ))}
+                  </BarChart>
+                ) : (
+                  <LineChart data={rows}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="#e2e8f0"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey={labelCol}
+                      tick={{ fontSize: 12, fill: "#64748b" }}
+                    />
+                    <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                    <Tooltip />
+                    {numericCols.length > 1 && <Legend />}
+                    {numericCols.map((col, idx) => (
+                      <Line
+                        key={col}
+                        type="monotone"
+                        dataKey={col}
+                        stroke={CHART_COLORS[idx % CHART_COLORS.length]}
+                        strokeWidth={2.5}
+                        dot={{
+                          r: 4,
+                          fill: CHART_COLORS[idx % CHART_COLORS.length],
+                        }}
+                      />
+                    ))}
+                  </LineChart>
+                )}
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
       )}
