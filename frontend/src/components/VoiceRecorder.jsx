@@ -3,7 +3,12 @@ import { Mic, Square, Loader2 } from "lucide-react";
 
 const API_BASE = "http://127.0.0.1:8000";
 
-export default function VoiceRecorder({ onTranscribed, disabled }) {
+export default function VoiceRecorder({
+  onTranscribed,
+  disabled,
+  token,
+  onStatusChange,
+}) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const mediaRecorderRef = useRef(null);
@@ -28,7 +33,9 @@ export default function VoiceRecorder({ onTranscribed, disabled }) {
       mediaRecorderRef.current = recorder;
       recorder.start();
       setIsRecording(true);
+      onStatusChange?.("listening");
     } catch {
+      onStatusChange?.("idle");
       alert("Microphone access was denied or unavailable.");
     }
   };
@@ -42,21 +49,29 @@ export default function VoiceRecorder({ onTranscribed, disabled }) {
 
   const sendToBackend = async (audioBlob) => {
     setIsTranscribing(true);
+    onStatusChange?.("transcribing");
     try {
       const formData = new FormData();
       formData.append("file", audioBlob, "voice.webm");
 
       const res = await fetch(`${API_BASE}/transcribe`, {
         method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
         body: formData,
       });
-      if (!res.ok) throw new Error("Transcription failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "Transcription failed");
+      }
       const data = await res.json();
       onTranscribed(data);
     } catch (err) {
       alert(`Voice transcription error: ${err.message}`);
     } finally {
       setIsTranscribing(false);
+      onStatusChange?.("idle");
     }
   };
 

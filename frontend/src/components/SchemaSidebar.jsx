@@ -48,6 +48,7 @@ export default function SchemaSidebar({
   onDeleteTable,
   onAddRule,
   onDeleteRule,
+  userRole = "viewer",
 }) {
   const [openTable, setOpenTable] = useState("customers");
 
@@ -58,6 +59,9 @@ export default function SchemaSidebar({
   const [savingRule, setSavingRule] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  const canEdit = userRole === "analyst" || userRole === "admin";
+  const isAdmin = userRole === "admin";
 
   // Trigger CSV upload and clear input value so the same file can be re-uploaded if needed
   const handleFileChange = (e) => {
@@ -131,26 +135,30 @@ export default function SchemaSidebar({
               <Database className="w-3.5 h-3.5 text-violet-400" />
               Database Tables ({schema.tables.length})
             </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={isUploadingCsv}
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-600/35 disabled:opacity-50 cursor-pointer"
-            >
-              {isUploadingCsv ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Upload className="w-3 h-3" />
-              )}
-              {isUploadingCsv ? "Uploading..." : "Upload CSV"}
-            </button>
+            {canEdit && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isUploadingCsv}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-600/35 disabled:opacity-50 cursor-pointer"
+                >
+                  {isUploadingCsv ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Upload className="w-3 h-3" />
+                  )}
+                  {isUploadingCsv ? "Uploading..." : "Upload CSV"}
+                </button>
+              </>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -178,7 +186,7 @@ export default function SchemaSidebar({
                       )}
                     </button>
                     <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                      {isCustomCsv && (
+                      {isCustomCsv && isAdmin && (
                         <button
                           type="button"
                           title={`Delete ${tableName}`}
@@ -232,18 +240,20 @@ export default function SchemaSidebar({
               <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
               Business Rules
             </p>
-            <button
-              type="button"
-              onClick={() => setShowRuleForm((prev) => !prev)}
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-600/35 cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              Add Rule
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setShowRuleForm((prev) => !prev)}
+                className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-600/35 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                Add Rule
+              </button>
+            )}
           </div>
 
           {/* Inline dark form for adding a domain rule that gets embedded into FAISS */}
-          {showRuleForm && (
+          {canEdit && showRuleForm && (
             <form
               onSubmit={handleSaveRule}
               className="mb-3 p-3 rounded-xl bg-slate-900 border border-slate-700 space-y-2"
@@ -302,7 +312,7 @@ export default function SchemaSidebar({
                       {body && <p className="text-slate-400 mt-0.5">{body}</p>}
                     </div>
                   </div>
-                  {isCustomRule && (
+                  {isCustomRule && canEdit && (
                     <button
                       type="button"
                       title="Delete custom rule"

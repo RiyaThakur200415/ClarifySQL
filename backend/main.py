@@ -1,25 +1,43 @@
-import uuid
+import sqlite3
 import time
+import uuid
+from datetime import datetime, timezone
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google.genai import types
 from langgraph.types import Command
 from pydantic import BaseModel
-from db.csv_loader import import_csv_to_sqlite
 
-from db.schema_loader import BUSINESS_DEFINITIONS, get_schema_documents
+from auth import (
+    check_sql_table_permissions,
+    create_access_token,
+    get_all_table_permissions,
+    get_auth_conn,
+    get_blocked_tables_for_role,
+    get_current_user,
+    hash_password,
+    init_auth_db,
+    require_role,
+    set_table_permission,
+    verify_password,
+)
+from db.csv_loader import import_csv_to_sqlite
+from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schema_documents
 from engine.graph import clarify_graph
 from engine.llm_utils import generate_with_retry
-
-import sqlite3
-from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schema_documents
 from rag.faiss_retriever import build_faiss_index
 
 load_dotenv()
 BUILTIN_RULE_COUNT = len(BUSINESS_DEFINITIONS)
 
 app = FastAPI(title="ClarifySQL API")
+
+
+@app.on_event("startup")
+def startup_event():
+    init_auth_db()
+
 
 # Allow the React (Vite) dev server to call this API
 app.add_middleware(
@@ -30,29 +48,57 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class PermissionUpdateRequest(BaseModel):
+    role: str
+    table_name: str
+    allowed: bool
+
+
 class AskRequest(BaseModel):
     question: str
     thread_id: str | None = None
     history: list[dict] = []
 
+
 class ClarificationAnswer(BaseModel):
     question: str
     answer: str
+
 
 class ClarifyRequest(BaseModel):
     thread_id: str
     answers: list[ClarificationAnswer]
 
+
 class RuleRequest(BaseModel):
     title: str
-    definition: str    
+    definition: str
+
 
 class TranscriptionResult(BaseModel):
     detected_language: str
     original_transcript: str
     english_text: str
 
-def _format_graph_response(result: dict, thread_id: str , latency_ms: int | None = None) -> dict:
+
+def _format_graph_response(
+    result: dict,
+    thread_id: str,
+    latency_ms: int | None = None,
+    user_role: str = "viewer",
+) -> dict:
     if "__interrupt__" in result:
         payload = result["__interrupt__"][0].value
         return {
@@ -70,11 +116,15 @@ def _format_graph_response(result: dict, thread_id: str , latency_ms: int | None
             "reply": result.get("chat_reply", "Hello! How can I help you today?"),
         }
 
+    sql = result.get("sql", "")
+    if sql:
+        check_sql_table_permissions(sql, user_role)
+
     return {
         "status": "completed",
         "thread_id": thread_id,
         "matched_tables": result.get("matched_tables", []),
-        "sql": result.get("sql", ""),
+        "sql": sql,
         "explanation": result.get("explanation", ""),
         "columns": result.get("columns", []),
         "rows": result.get("rows", []),
@@ -83,41 +133,157 @@ def _format_graph_response(result: dict, thread_id: str , latency_ms: int | None
         "retries": result.get("retries", 0),
     }
 
-@app.get("/schema")
-def get_schema() -> dict:
+
+@app.post("/auth/register")
+def register(req: RegisterRequest):
+    username = req.username.strip()
+    email = req.email.strip().lower()
+    if not username or not email or len(req.password) < 6:
+        raise HTTPException(
+            status_code=400,
+            detail="Username, valid email, and password (6+ chars) are required.",
+        )
+
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM users WHERE email = ?", (email,))
+    if cur.fetchone():
+        conn.close()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute(
+        "INSERT INTO users (username, email, password_hash, role, created_at) VALUES (?, ?, ?, 'viewer', ?)",
+        (username, email, hash_password(req.password), now),
+    )
+    user_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    user = {"id": user_id, "username": username, "email": email, "role": "viewer"}
+    token = create_access_token(user_id, email, "viewer", username)
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
+
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    email = req.email.strip().lower()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, username, email, password_hash, role FROM users WHERE email = ?",
+        (email,),
+    )
+    row = cur.fetchone()
+    conn.close()
+
+    if not row or not verify_password(req.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    user = {
+        "id": row["id"],
+        "username": row["username"],
+        "email": row["email"],
+        "role": row["role"],
+    }
+    token = create_access_token(user["id"], user["email"], user["role"], user["username"])
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
+
+@app.get("/auth/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    return {"user": current_user}
+
+
+@app.get("/admin/permissions")
+def list_permissions(current_user: dict = Depends(require_role("admin"))):
+    tables = get_schema_documents()
+    saved = get_all_table_permissions()
+    lookup = {(p["role"], p["table_name"].lower()): p["allowed"] for p in saved}
+
+    matrix = []
+    for t in tables:
+        name = t.get("table_name", t.get("name", "")).lower()
+        matrix.append(
+            {
+                "table_name": name,
+                "viewer": lookup.get(("viewer", name), True),
+                "analyst": lookup.get(("analyst", name), True),
+            }
+        )
+    return {"matrix": matrix}
+
+
+@app.patch("/admin/permissions")
+def update_permission(
+    req: PermissionUpdateRequest,
+    current_user: dict = Depends(require_role("admin")),
+):
+    set_table_permission(req.role, req.table_name, req.allowed)
     return {
-        "tables": get_schema_documents(),
+        "status": "updated",
+        "role": req.role,
+        "table_name": req.table_name,
+        "allowed": req.allowed,
+    }
+
+
+@app.get("/schema")
+def get_schema(current_user: dict = Depends(get_current_user)):
+    tables = get_schema_documents()
+    blocked = get_blocked_tables_for_role(current_user["role"])
+    if blocked:
+        tables = [
+            t for t in tables
+            if t.get("table_name", t.get("name", "")).lower() not in blocked
+        ]
+    return {
+        "tables": tables,
         "business_definitions": BUSINESS_DEFINITIONS,
     }
 
+
 @app.post("/ask")
-def ask_question(req: AskRequest) -> dict:
+def ask_question(
+    req: AskRequest,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
     thread_id = req.thread_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
 
     start = time.perf_counter()
     result = clarify_graph.invoke(
-        {"question": req.question, 
-         "clarifications": [],
-         "retries": 0,
-         "history": req.history,},
+        {
+            "question": req.question,
+            "clarifications": [],
+            "retries": 0,
+            "history": req.history,
+        },
         config=config,
     )
     latency_ms = round((time.perf_counter() - start) * 1000)
-    return _format_graph_response(result, thread_id , latency_ms)
+    return _format_graph_response(result, thread_id, latency_ms, current_user["role"])
+
 
 @app.post("/clarify")
-def submit_clarification(req: ClarifyRequest) -> dict:
+def submit_clarification(
+    req: ClarifyRequest,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
     config = {"configurable": {"thread_id": req.thread_id}}
     answers_payload = [a.model_dump() for a in req.answers]
 
     start = time.perf_counter()
     result = clarify_graph.invoke(Command(resume=answers_payload), config=config)
     latency_ms = round((time.perf_counter() - start) * 1000)
-    return _format_graph_response(result, req.thread_id , latency_ms)
+    return _format_graph_response(result, req.thread_id, latency_ms, current_user["role"])
+
 
 @app.post("/transcribe", response_model=TranscriptionResult)
-async def transcribe_voice(file: UploadFile = File(...)) -> TranscriptionResult:
+async def transcribe_voice(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+) -> TranscriptionResult:
     audio_bytes = await file.read()
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio file.")
@@ -142,8 +308,12 @@ async def transcribe_voice(file: UploadFile = File(...)) -> TranscriptionResult:
     )
     return response.parsed
 
+
 @app.post("/upload-csv")
-async def upload_csv(file: UploadFile = File(...)) -> dict:
+async def upload_csv(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(require_role("analyst", "admin")),
+) -> dict:
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Please upload a valid .csv file.")
 
@@ -164,8 +334,12 @@ async def upload_csv(file: UploadFile = File(...)) -> dict:
         "business_definitions": BUSINESS_DEFINITIONS,
     }
 
+
 @app.delete("/table/{table_name}")
-def delete_custom_table(table_name: str) -> dict:
+def delete_custom_table(
+    table_name: str,
+    current_user: dict = Depends(require_role("admin")),
+) -> dict:
     if table_name in TABLE_DESCRIPTIONS:
         raise HTTPException(status_code=403, detail="Cannot delete built-in tables.")
 
@@ -182,8 +356,12 @@ def delete_custom_table(table_name: str) -> dict:
         "business_definitions": BUSINESS_DEFINITIONS,
     }
 
+
 @app.post("/rules")
-def add_business_rule(req: RuleRequest) -> dict:
+def add_business_rule(
+    req: RuleRequest,
+    current_user: dict = Depends(require_role("analyst", "admin")),
+) -> dict:
     title = req.title.strip()
     definition = req.definition.strip()
     if not title or not definition:
@@ -199,7 +377,10 @@ def add_business_rule(req: RuleRequest) -> dict:
 
 
 @app.delete("/rules/{rule_index}")
-def delete_business_rule(rule_index: int) -> dict:
+def delete_business_rule(
+    rule_index: int,
+    current_user: dict = Depends(require_role("analyst", "admin")),
+) -> dict:
     if rule_index < BUILTIN_RULE_COUNT:
         raise HTTPException(status_code=403, detail="Cannot delete built-in business rules.")
     if rule_index >= len(BUSINESS_DEFINITIONS):

@@ -88,14 +88,18 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
   };
 
   // Detect label column and non-ID numeric metric columns for charting
+  // Detect label column and non-ID / non-year numeric metric columns for charting
   const labelCol = columns.find((col) => typeof rows[0]?.[col] === "string");
   const numericCols = columns.filter(
     (col) =>
       typeof rows[0]?.[col] === "number" &&
       col.toLowerCase() !== "id" &&
-      !col.toLowerCase().endsWith("_id")
+      !col.toLowerCase().endsWith("_id") &&
+      col.toLowerCase() !== "year" &&
+      !col.toLowerCase().endsWith("_year")
   );
-  const canChart = rows.length >= 2 && labelCol && numericCols.length > 0;
+  const canChart =
+    rows.length >= 2 && rows.length <= 20 && labelCol && numericCols.length > 0;
   const isSingleKpi =
     rows.length === 1 && columns.length >= 1 && columns.length <= 4;
 

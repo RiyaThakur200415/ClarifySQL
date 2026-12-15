@@ -4,3 +4,6 @@ node_modules/
 __pycache__/
 rag_store/
 *.db
+auth.db
+backend/auth.db
+*.db-journal

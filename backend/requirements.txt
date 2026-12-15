@@ -8,3 +8,5 @@ sqlglot
 faiss-cpu
 numpy
 langgraph
+pyjwt
+bcrypt

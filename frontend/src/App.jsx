@@ -5,23 +5,40 @@ import {
   Code2,
   Layers,
   Loader2,
+  LogOut,
   MessageSquare,
   RotateCcw,
   Send,
+  Shield,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import SchemaSidebar from "./components/SchemaSidebar";
 import VoiceRecorder from "./components/VoiceRecorder";
 import ResultCard from "./components/ResultCard";
+import AuthScreen from "./components/AuthScreen";
+import PermissionsModal from "./components/PermissionsModal";
 
 const API_BASE = "http://127.0.0.1:8000";
 
 export default function App() {
+  const [token, setToken] = useState(() =>
+    localStorage.getItem("clarifysql_token")
+  );
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("clarifysql_user"));
+    } catch {
+      return null;
+    }
+  });
+
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState("idle"); // "idle" | "listening" | "transcribing"
   const [uploadingCsv, setUploadingCsv] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
   const [schema, setSchema] = useState({
     tables: [],
@@ -57,9 +74,41 @@ export default function App() {
 
   const messagesEndRef = useRef(null);
 
+  const handleAuthSuccess = (newToken, newUser) => {
+    localStorage.setItem("clarifysql_token", newToken);
+    localStorage.setItem("clarifysql_user", JSON.stringify(newUser));
+    setToken(newToken);
+    setUser(newUser);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("clarifysql_token");
+    localStorage.removeItem("clarifysql_user");
+    setToken(null);
+    setUser(null);
+    setMessages([]);
+    setSchema({ tables: [], business_definitions: [] });
+    setThreadId(crypto.randomUUID());
+  };
+
+  const authFetch = async (url, options = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (res.status === 401) {
+      handleLogout();
+      throw new Error("Session expired. Please sign in again.");
+    }
+    return res;
+  };
+
   const fetchSchema = async () => {
     try {
-      const res = await fetch(`${API_BASE}/schema`);
+      const res = await authFetch(`${API_BASE}/schema`);
       if (!res.ok) throw new Error("Failed to load schema");
       const data = await res.json();
       setSchema({
@@ -72,8 +121,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    fetchSchema();
-  }, []);
+    if (token) {
+      fetchSchema();
+    }
+  }, [token]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -137,7 +188,9 @@ export default function App() {
   };
 
   const handleSend = async (overrideText) => {
-    const query = (typeof overrideText === "string" ? overrideText : input).trim();
+    const query = (
+      typeof overrideText === "string" ? overrideText : input
+    ).trim();
     if (!query || loading) return;
 
     setInput("");
@@ -145,7 +198,7 @@ export default function App() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/ask`, {
+      const res = await authFetch(`${API_BASE}/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -216,7 +269,7 @@ export default function App() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/clarify`, {
+      const res = await authFetch(`${API_BASE}/clarify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -253,7 +306,7 @@ export default function App() {
     formData.append("file", file);
 
     try {
-      const res = await fetch(`${API_BASE}/upload-csv`, {
+      const res = await authFetch(`${API_BASE}/upload-csv`, {
         method: "POST",
         body: formData,
       });
@@ -280,8 +333,11 @@ export default function App() {
       )?.name;
       const numCol = cols.find(
         (c) =>
-          ["INTEGER", "REAL", "NUMBER"].includes((c.type || "").toUpperCase()) &&
-          !c.name.toLowerCase().endsWith("id")
+          ["INTEGER", "REAL", "NUMBER"].includes(
+            (c.type || "").toUpperCase()
+          ) &&
+          !c.name.toLowerCase().endsWith("id") &&
+          !c.name.toLowerCase().endsWith("year")
       )?.name;
 
       const suggestions = [
@@ -321,7 +377,7 @@ export default function App() {
 
   const handleDeleteTable = async (tableName) => {
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${API_BASE}/table/${encodeURIComponent(tableName)}`,
         { method: "DELETE" }
       );
@@ -347,7 +403,7 @@ export default function App() {
 
   const handleAddRule = async (title, definition) => {
     try {
-      const res = await fetch(`${API_BASE}/rules`, {
+      const res = await authFetch(`${API_BASE}/rules`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, definition }),
@@ -373,7 +429,7 @@ export default function App() {
 
   const handleDeleteRule = async (ruleIndex) => {
     try {
-      const res = await fetch(`${API_BASE}/rules/${ruleIndex}`, {
+      const res = await authFetch(`${API_BASE}/rules/${ruleIndex}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -395,6 +451,10 @@ export default function App() {
     }
   };
 
+  if (!token || !user) {
+    return <AuthScreen onAuthSuccess={handleAuthSuccess} />;
+  }
+
   return (
     <div className="h-screen flex bg-slate-50 text-slate-900 overflow-hidden">
       {/* Left Sidebar */}
@@ -408,6 +468,7 @@ export default function App() {
         onDeleteRule={handleDeleteRule}
         pinnedQueries={pinnedQueries}
         onUnpinQuery={togglePinQuery}
+        userRole={user?.role}
       />
 
       {/* Main Workspace */}
@@ -442,6 +503,27 @@ export default function App() {
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
               Read-Only SQLite Guardrails Active
             </div>
+            {user.role === "admin" && (
+              <button
+                type="button"
+                onClick={() => setShowPermissions(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                Permissions
+              </button>
+            )}
+            <span className="px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+              {user.role}
+            </span>
+            <button
+              onClick={handleLogout}
+              title={`Signed in as ${user.email}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
           </div>
         </header>
 
@@ -731,22 +813,32 @@ export default function App() {
                 const text =
                   typeof payload === "string"
                     ? payload
-                    : payload?.english_text || payload?.original_transcript || "";
+                    : payload?.english_text ||
+                      payload?.original_transcript ||
+                      "";
                 if (text) handleSend(text);
               }}
               disabled={loading}
+              token={token}
+              onStatusChange={setVoiceStatus}
             />
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask a question (e.g., 'Who are our best customers?')..."
+              placeholder={
+                voiceStatus === "listening"
+                  ? "Listening... click the red square when done"
+                  : voiceStatus === "transcribing"
+                  ? "Transcribing & translating audio..."
+                  : "Ask a question (e.g., 'Who are our best customers?')..."
+              }
               className="flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-2"
-              disabled={loading}
+              disabled={loading || voiceStatus !== "idle"}
             />
             <button
               type="submit"
-              disabled={!input.trim() || loading}
+              disabled={!input.trim() || loading || voiceStatus !== "idle"}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Send className="w-3.5 h-3.5" />
@@ -755,6 +847,13 @@ export default function App() {
           </form>
         </footer>
       </div>
+
+      <PermissionsModal
+        isOpen={showPermissions}
+        onClose={() => setShowPermissions(false)}
+        authFetch={authFetch}
+        onPermissionsChanged={fetchSchema}
+      />
     </div>
   );
 }
