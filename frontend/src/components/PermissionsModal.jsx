@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, Check, Loader2, Shield, Table2, X } from "lucide-react";
 
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default function PermissionsModal({
   isOpen,

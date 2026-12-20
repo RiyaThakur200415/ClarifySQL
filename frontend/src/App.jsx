@@ -19,7 +19,7 @@ import ResultCard from "./components/ResultCard";
 import AuthScreen from "./components/AuthScreen";
 import PermissionsModal from "./components/PermissionsModal";
 
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default function App() {
   const [token, setToken] = useState(() =>

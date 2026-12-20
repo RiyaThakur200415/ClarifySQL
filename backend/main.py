@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import time
 import uuid
@@ -39,10 +40,15 @@ def startup_event():
     init_auth_db()
 
 
-# Allow the React (Vite) dev server to call this API
+# Allow local Vite dev server + production Vercel frontend
+FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
+allowed_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+if FRONTEND_URL:
+    allowed_origins.append(FRONTEND_URL.rstrip("/"))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
