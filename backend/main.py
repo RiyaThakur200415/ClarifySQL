@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from google.genai import types
 from langgraph.types import Command
 from pydantic import BaseModel
+from db.setup_db import create_ecommerce_db
 
 from auth import (
     check_sql_table_permissions,
@@ -39,6 +40,19 @@ app = FastAPI(title="ClarifySQL API")
 def startup_event():
     init_auth_db()
 
+    # Auto-seed the default e-commerce tables if ecommerce.db is missing or empty
+    db_path = "ecommerce.db"
+    needs_seed = not os.path.exists(db_path)
+    if not needs_seed:
+        conn = sqlite3.connect(db_path)
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='orders'")
+        needs_seed = cur.fetchone() is None
+        conn.close()
+
+    if needs_seed:
+        create_ecommerce_db(db_path)
+        build_faiss_index()
 
 # Allow local Vite dev server + production Vercel frontend
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
