@@ -87,7 +87,6 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
     URL.revokeObjectURL(url);
   };
 
-  // Detect label column and non-ID numeric metric columns for charting
   // Detect label column and non-ID / non-year numeric metric columns for charting
   const labelCol = columns.find((col) => typeof rows[0]?.[col] === "string");
   const numericCols = columns.filter(
@@ -109,7 +108,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
     : 0;
 
   return (
-    <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
+    <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-4">
       {/* Execution Trace Strip + Pin Button */}
       <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100">
         {sql && !error && (
@@ -170,11 +169,13 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
             ))}
           </div>
         )}
-        <p className="text-slate-800 text-sm leading-relaxed">{explanation}</p>
+        <p className="text-slate-800 text-sm leading-relaxed break-words">
+          {explanation}
+        </p>
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs break-words">
           Query Error: {error}
         </div>
       )}
@@ -196,7 +197,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {col.replace(/_/g, " ")}
                 </p>
-                <p className="text-2xl font-bold text-indigo-700 mt-1">
+                <p className="text-xl sm:text-2xl font-bold text-indigo-700 mt-1">
                   {displayVal}
                 </p>
               </div>
@@ -244,7 +245,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
       {/* Data Table */}
       {rows.length > 0 ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
               <Table2 className="w-4 h-4 text-slate-500" />
               Results ({rows.length} {rows.length === 1 ? "row" : "rows"})
@@ -252,18 +253,21 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-indigo-700 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-indigo-700 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 transition-colors cursor-pointer shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Export CSV
             </button>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
                   {columns.map((col) => (
-                    <th key={col} className="px-4 py-2.5 font-semibold">
+                    <th
+                      key={col}
+                      className="px-3 sm:px-4 py-2 sm:py-2.5 font-semibold whitespace-nowrap"
+                    >
                       {col}
                     </th>
                   ))}
@@ -273,7 +277,10 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                 {rows.map((row, i) => (
                   <tr key={i} className="hover:bg-slate-50/70">
                     {columns.map((col) => (
-                      <td key={col} className="px-4 py-2.5 text-slate-700">
+                      <td
+                        key={col}
+                        className="px-3 sm:px-4 py-2 sm:py-2.5 text-slate-700 whitespace-nowrap"
+                      >
                         {row[col] === null ? "—" : String(row[col])}
                       </td>
                     ))}
@@ -294,12 +301,14 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
       {/* Auto-Chart with Bar/Line/Pie Switcher */}
       {canChart && (
         <div className="pt-2 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <BarChart3 className="w-4 h-4 text-indigo-600" />
-              Visual Breakdown ({numericCols.join(" vs. ")} by {labelCol})
+              <BarChart3 className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>
+                Visual Breakdown ({numericCols.join(" vs. ")} by {labelCol})
+              </span>
             </div>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            <div className="self-start sm:self-auto flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
               <button
                 type="button"
                 onClick={() => setChartType("bar")}
@@ -343,8 +352,8 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
 
           <div
             className={`${
-              chartType === "pie" ? "min-h-64" : "h-56"
-            } w-full bg-slate-50 rounded-xl p-4 border border-slate-200`}
+              chartType === "pie" ? "min-h-64" : "h-56 sm:h-60"
+            } w-full bg-slate-50 rounded-xl p-2.5 sm:p-4 border border-slate-200`}
           >
             {chartType === "pie" && numericCols.length === 1 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
@@ -397,7 +406,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                   </div>
                 </div>
 
-                <div className="space-y-2.5 pr-2">
+                <div className="space-y-2 pr-1 max-h-48 sm:max-h-none overflow-y-auto">
                   {rows.map((row, rIdx) => {
                     const val = Number(row[numericCols[0]]) || 0;
                     const pct = pieTotal
@@ -406,7 +415,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                     return (
                       <div
                         key={rIdx}
-                        className="flex items-center gap-2 text-xs"
+                        className="flex items-center gap-2 text-xs min-w-0"
                       >
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -415,7 +424,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                               CHART_COLORS[rIdx % CHART_COLORS.length],
                           }}
                         />
-                        <span className="text-slate-700">
+                        <span className="text-slate-700 break-words min-w-0">
                           <span className="font-medium">{row[labelCol]}</span>
                           <span className="text-slate-500 font-mono">
                             {" — "}
@@ -441,9 +450,12 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                     />
                     <XAxis
                       dataKey={labelCol}
-                      tick={{ fontSize: 12, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: "#64748b" }}
                     />
-                    <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                    <YAxis
+                      width={44}
+                      tick={{ fontSize: 11, fill: "#64748b" }}
+                    />
                     <Tooltip cursor={{ fill: "#f1f5f9" }} />
                     {numericCols.length > 1 && <Legend />}
                     {numericCols.map((col, idx) => (
@@ -472,9 +484,12 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                     />
                     <XAxis
                       dataKey={labelCol}
-                      tick={{ fontSize: 12, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: "#64748b" }}
                     />
-                    <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                    <YAxis
+                      width={44}
+                      tick={{ fontSize: 11, fill: "#64748b" }}
+                    />
                     <Tooltip />
                     {numericCols.length > 1 && <Legend />}
                     {numericCols.map((col, idx) => (

@@ -6,12 +6,14 @@ import {
   Layers,
   Loader2,
   LogOut,
+  Menu,
   MessageSquare,
   RotateCcw,
   Send,
   Shield,
   ShieldCheck,
   Sparkles,
+  X,
 } from "lucide-react";
 import SchemaSidebar from "./components/SchemaSidebar";
 import VoiceRecorder from "./components/VoiceRecorder";
@@ -39,6 +41,7 @@ export default function App() {
   const [voiceStatus, setVoiceStatus] = useState("idle"); // "idle" | "listening" | "transcribing"
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
   const [schema, setSchema] = useState({
     tables: [],
@@ -88,6 +91,7 @@ export default function App() {
     setUser(null);
     setMessages([]);
     setSchema({ tables: [], business_definitions: [] });
+    setSidebarOpen(false);
     setThreadId(crypto.randomUUID());
   };
 
@@ -362,6 +366,7 @@ export default function App() {
           suggestions,
         },
       ]);
+      setSidebarOpen(false);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -456,50 +461,96 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen flex bg-slate-50 text-slate-900 overflow-hidden">
-      {/* Left Sidebar */}
-      <SchemaSidebar
-        schema={schema}
-        onSelectSample={handleSend}
-        onUploadCsv={handleUploadCsv}
-        isUploadingCsv={uploadingCsv}
-        onDeleteTable={handleDeleteTable}
-        onAddRule={handleAddRule}
-        onDeleteRule={handleDeleteRule}
-        pinnedQueries={pinnedQueries}
-        onUnpinQuery={togglePinQuery}
-        userRole={user?.role}
-      />
+    <div className="h-dvh flex bg-slate-50 text-slate-900 overflow-hidden relative">
+      {/* Desktop Sidebar (always visible on lg+) */}
+      <div className="hidden lg:flex h-full shrink-0">
+        <SchemaSidebar
+          schema={schema}
+          onSelectSample={handleSend}
+          onUploadCsv={handleUploadCsv}
+          isUploadingCsv={uploadingCsv}
+          onDeleteTable={handleDeleteTable}
+          onAddRule={handleAddRule}
+          onDeleteRule={handleDeleteRule}
+          pinnedQueries={pinnedQueries}
+          onUnpinQuery={togglePinQuery}
+          userRole={user?.role}
+        />
+      </div>
+
+      {/* Mobile / Tablet Slide-In Drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <div className="relative z-50 flex h-full max-w-[85vw]">
+            <SchemaSidebar
+              schema={schema}
+              onSelectSample={(q) => {
+                handleSend(q);
+                setSidebarOpen(false);
+              }}
+              onUploadCsv={handleUploadCsv}
+              isUploadingCsv={uploadingCsv}
+              onDeleteTable={handleDeleteTable}
+              onAddRule={handleAddRule}
+              onDeleteRule={handleDeleteRule}
+              pinnedQueries={pinnedQueries}
+              onUnpinQuery={togglePinQuery}
+              userRole={user?.role}
+            />
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Close menu"
+              className="absolute top-3 right-3 p-1.5 rounded-lg bg-slate-800/80 text-white hover:bg-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Workspace */}
-      <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-50/70 via-white to-violet-50/40">
+      <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-50/70 via-white to-violet-50/40 min-w-0">
         {/* Header */}
-        <header className="h-16 px-6 border-b border-slate-200/80 bg-white/80 backdrop-blur-md flex items-center justify-between shrink-0 z-10">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center">
+        <header className="min-h-14 sm:h-16 px-3 sm:px-6 py-2 border-b border-slate-200/80 bg-white/80 backdrop-blur-md flex items-center justify-between gap-2 shrink-0 z-10">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+              className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center shrink-0">
               <BarChart3 className="w-5 h-5 text-indigo-600" />
             </div>
-            <div>
-              <h1 className="text-sm font-semibold text-slate-900">
+            <div className="min-w-0">
+              <h1 className="text-sm font-semibold text-slate-900 truncate">
                 Analytics Assistant
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="hidden md:block text-xs text-slate-500 truncate">
                 Ask by text or voice in any language—ambiguous queries are clarified before running SQL.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {messages.length > 0 && (
               <button
                 onClick={handleNewChat}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-xs transition-colors cursor-pointer"
+                title="New Chat"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-xs transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                New Chat
+                <span className="hidden sm:inline">New Chat</span>
               </button>
             )}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <div className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
               Read-Only SQLite Guardrails Active
             </div>
@@ -507,48 +558,49 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowPermissions(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
+                title="Permissions"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5" />
-                Permissions
+                <span className="hidden sm:inline">Permissions</span>
               </button>
             )}
-            <span className="px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+            <span className="px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
               {user.role}
             </span>
             <button
               onClick={handleLogout}
               title={`Signed in as ${user.email}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Sign Out
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </header>
 
-        {/* Scrollable Chat Area (scrollbar stays at extreme right) */}
-        <main className="flex-1 overflow-y-auto px-6 py-6">
-          <div className="max-w-4xl mx-auto space-y-5">
+        {/* Scrollable Chat Area */}
+        <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+          <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5">
             {messages.length === 0 ? (
               /* Empty State */
-              <div className="pt-12 pb-6 flex flex-col items-center text-center">
-                <div className="mb-6 flex items-center gap-3">
-                  <div className="w-16 h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
-                    <BarChart3 className="w-7 h-7 text-indigo-500" />
+              <div className="pt-8 sm:pt-12 pb-6 flex flex-col items-center text-center px-2">
+                <div className="mb-5 sm:mb-6 flex items-center gap-2.5 sm:gap-3">
+                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
+                    <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500" />
                   </div>
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-md flex items-center justify-center">
-                    <Layers className="w-8 h-8 text-white" />
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-md flex items-center justify-center">
+                    <Layers className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
                   </div>
-                  <div className="w-16 h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
-                    <Sparkles className="w-7 h-7 text-indigo-500" />
+                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
+                    <Sparkles className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500" />
                   </div>
                 </div>
 
-                <h2 className="text-xl font-semibold text-slate-900">
+                <h2 className="text-lg sm:text-xl font-semibold text-slate-900">
                   Ask a question about your e-commerce data
                 </h2>
-                <p className="text-sm text-slate-500 mt-1.5">
+                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 max-w-md">
                   Try a vague question like{" "}
                   <span className="italic text-slate-600">
                     "Who are our best customers?"
@@ -556,7 +608,7 @@ export default function App() {
                   or click the mic to speak.
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-8 w-full max-w-2xl text-left">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6 sm:mt-8 w-full max-w-2xl text-left">
                   <div className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-start gap-3">
                     <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">
                       <MessageSquare className="w-4 h-4 text-indigo-600" />
@@ -606,7 +658,7 @@ export default function App() {
                 if (msg.role === "user") {
                   return (
                     <div key={idx} className="flex justify-end">
-                      <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm text-sm shadow-sm max-w-xl">
+                      <div className="bg-indigo-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm text-sm shadow-sm max-w-[85%] sm:max-w-xl break-words">
                         {msg.content}
                       </div>
                     </div>
@@ -617,9 +669,9 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm space-y-4"
+                      className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
                     >
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
                             <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -633,7 +685,7 @@ export default function App() {
                             </p>
                           </div>
                         </div>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        <span className="self-start px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                           {msg.rowCount} rows · {msg.columns.length} columns
                         </span>
                       </div>
@@ -692,7 +744,7 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-amber-200/90 rounded-2xl p-5 shadow-sm space-y-4"
+                      className="bg-white border border-amber-200/90 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
                     >
                       <div>
                         <div className="flex items-center gap-2 text-amber-700 text-xs font-semibold uppercase tracking-wider">
@@ -749,7 +801,7 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-slate-200/80 rounded-2xl px-5 py-4 shadow-sm text-sm text-slate-700 leading-relaxed"
+                      className="bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-sm text-sm text-slate-700 leading-relaxed break-words"
                     >
                       {msg.content}
                     </div>
@@ -760,7 +812,7 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-red-50 border border-red-200 rounded-2xl px-5 py-3.5 text-sm text-red-700"
+                      className="bg-red-50 border border-red-200 rounded-2xl px-4 sm:px-5 py-3.5 text-xs sm:text-sm text-red-700 break-words"
                     >
                       {msg.content}
                     </div>
@@ -789,7 +841,7 @@ export default function App() {
             )}
 
             {loading && (
-              <div className="bg-white border border-slate-200/80 rounded-2xl px-5 py-4 shadow-xs inline-flex items-center gap-2.5 text-xs text-slate-600">
+              <div className="bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-xs inline-flex items-center gap-2.5 text-xs text-slate-600">
                 <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />
                 Analyzing schema &amp; generating SQL...
               </div>
@@ -800,13 +852,13 @@ export default function App() {
         </main>
 
         {/* Bottom Input Bar */}
-        <footer className="px-6 py-4 bg-gradient-to-t from-white via-white/90 to-transparent shrink-0">
+        <footer className="px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-t from-white via-white/90 to-transparent shrink-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
-            className="max-w-3xl mx-auto flex items-center gap-2 bg-white border border-slate-200 rounded-2xl p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400 transition-all"
+            className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-2 bg-white border border-slate-200 rounded-2xl p-1.5 sm:p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400 transition-all"
           >
             <VoiceRecorder
               onTranscribed={(payload) => {
@@ -828,21 +880,21 @@ export default function App() {
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 voiceStatus === "listening"
-                  ? "Listening... click the red square when done"
+                  ? "Listening... click red square when done"
                   : voiceStatus === "transcribing"
-                  ? "Transcribing & translating audio..."
-                  : "Ask a question (e.g., 'Who are our best customers?')..."
+                  ? "Transcribing & translating..."
+                  : "Ask a question..."
               }
-              className="flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-2"
+              className="flex-1 min-w-0 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-1.5 sm:px-2"
               disabled={loading || voiceStatus !== "idle"}
             />
             <button
               type="submit"
               disabled={!input.trim() || loading || voiceStatus !== "idle"}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              Send
+              <span className="hidden sm:inline">Send</span>
             </button>
           </form>
         </footer>
