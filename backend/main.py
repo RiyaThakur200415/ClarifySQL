@@ -23,6 +23,9 @@ from auth import (
     require_role,
     set_table_permission,
     verify_password,
+    create_user,
+    get_user_by_email,
+    log_audit_event,
 )
 from db.csv_loader import import_csv_to_sqlite
 from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schema_documents
@@ -164,38 +167,17 @@ def register(req: RegisterRequest):
             detail="Username, valid email, and password (6+ chars) are required.",
         )
 
-    conn = get_auth_conn()
-    cur = conn.cursor()
-    cur.execute("SELECT id FROM users WHERE email = ?", (email,))
-    if cur.fetchone():
-        conn.close()
+    if get_user_by_email(email):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
-    now = datetime.now(timezone.utc).isoformat()
-    cur.execute(
-        "INSERT INTO users (username, email, password_hash, role, created_at) VALUES (?, ?, ?, 'viewer', ?)",
-        (username, email, hash_password(req.password), now),
-    )
-    user_id = cur.lastrowid
-    conn.commit()
-    conn.close()
-
-    user = {"id": user_id, "username": username, "email": email, "role": "viewer"}
-    token = create_access_token(user_id, email, "viewer", username)
+    user = create_user(username, email, req.password, "viewer")
+    token = create_access_token(user["id"], user["email"], user["role"], user["username"])
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
-@app.post("/auth/login")
 def login(req: LoginRequest):
     email = req.email.strip().lower()
-    conn = get_auth_conn()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT id, username, email, password_hash, role FROM users WHERE email = ?",
-        (email,),
-    )
-    row = cur.fetchone()
-    conn.close()
+    row = get_user_by_email(email)
 
     if not row or not verify_password(req.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
