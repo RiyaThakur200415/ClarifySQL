@@ -33,6 +33,18 @@ from rag.faiss_retriever import build_faiss_index
 load_dotenv()
 BUILTIN_RULE_COUNT = len(BUSINESS_DEFINITIONS)
 
+# Hard upload guardrails to protect server RAM and Gemini API quota
+MAX_CSV_BYTES = 10 * 1024 * 1024     # 10 MB
+MAX_AUDIO_BYTES = 5 * 1024 * 1024    # 5 MB
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/wav",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/ogg",
+}
+
 app = FastAPI(title="ClarifySQL API")
 
 
@@ -335,9 +347,14 @@ async def transcribe_voice(
     audio_bytes = await file.read()
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio file.")
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file too large (max 5 MB).")
 
     # Strip codec suffix (e.g., "audio/webm;codecs=opus" -> "audio/webm")
-    mime_type = (file.content_type or "audio/webm").split(";")[0]
+    mime_type = (file.content_type or "audio/webm").split(";")[0].lower()
+    if mime_type not in ALLOWED_AUDIO_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unsupported audio format: {mime_type}")
+
     audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
 
     prompt = (
@@ -368,6 +385,8 @@ async def upload_csv(
     file_bytes = await file.read()
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+    if len(file_bytes) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file too large (max 10 MB).")
 
     try:
         info = import_csv_to_sqlite(file.filename, file_bytes)
