@@ -99,11 +99,18 @@ def _seed_org_permissions(cur, pg: bool, p: str, org_id: int) -> None:
 
 
 def _ensure_org_columns_and_constraints(cur, pg: bool) -> None:
-    """Safely upgrade existing single-tenant tables to multi-tenant with org_id DEFAULT 1."""
+    """Safely upgrade existing tables with org_id and company profile columns."""
     if pg:
         cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
         cur.execute("ALTER TABLE role_permissions ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
         cur.execute("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
+
+        # Company profile columns stored in Neon Postgres so they persist across Render restarts
+        cur.execute("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS logo_url TEXT NOT NULL DEFAULT ''")
+        cur.execute("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT ''")
+        cur.execute("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS website TEXT NOT NULL DEFAULT ''")
+        cur.execute("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''")
+        cur.execute("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS contact_email TEXT NOT NULL DEFAULT ''")
 
         cur.execute(
             """
@@ -131,6 +138,11 @@ def _ensure_org_columns_and_constraints(cur, pg: bool) -> None:
             "ALTER TABLE users ADD COLUMN username TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN org_id INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE audit_logs ADD COLUMN org_id INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE organizations ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE organizations ADD COLUMN industry TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE organizations ADD COLUMN website TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE organizations ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE organizations ADD COLUMN contact_email TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 cur.execute(stmt)
@@ -178,6 +190,11 @@ def init_auth_db() -> None:
             id {id_col},
             name TEXT NOT NULL,
             join_code TEXT UNIQUE NOT NULL,
+            logo_url TEXT NOT NULL DEFAULT '',
+            industry TEXT NOT NULL DEFAULT '',
+            website TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL
         )
         """
@@ -273,7 +290,7 @@ def init_auth_db() -> None:
         """
     )
 
-    # Safely migrate pre-existing single-tenant databases
+    # Safely migrate pre-existing databases
     _ensure_org_columns_and_constraints(cur, pg)
 
     # Seed default table restrictions for Demo Corp (preserves admin edits on restarts)
@@ -297,7 +314,7 @@ def init_auth_db() -> None:
 
     conn.commit()
     conn.close()
-    print(f"[auth] Initialized {'PostgreSQL (Neon)' if pg else 'SQLite (local)'} database (multi-tenant + sharing ready).")
+    print(f"[auth] Initialized {'PostgreSQL (Neon)' if pg else 'SQLite (local)'} database (multi-tenant + profiles ready).")
 
 
 def create_organization(name: str) -> dict:
@@ -363,16 +380,62 @@ def get_organization_by_join_code(join_code: str) -> dict | None:
 
 
 def get_organization_by_id(org_id: int) -> dict | None:
+    """Return full company profile details for the given workspace."""
     p = _ph()
     conn = get_auth_conn()
     cur = conn.cursor()
     cur.execute(
-        f"SELECT id, name, join_code FROM organizations WHERE id = {p}",
+        f"""
+        SELECT id, name, join_code, created_at,
+               logo_url, industry, website, description, contact_email
+        FROM organizations
+        WHERE id = {p}
+        """,
         (org_id,),
     )
     row = cur.fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+def update_organization_profile(
+    org_id: int,
+    name: str | None = None,
+    logo_url: str | None = None,
+    industry: str | None = None,
+    website: str | None = None,
+    description: str | None = None,
+    contact_email: str | None = None,
+) -> dict | None:
+    """Update only the provided company profile fields for this workspace."""
+    p = _ph()
+    fields = []
+    values = []
+
+    for col, val in (
+        ("name", name),
+        ("logo_url", logo_url),
+        ("industry", industry),
+        ("website", website),
+        ("description", description),
+        ("contact_email", contact_email),
+    ):
+        if val is not None:
+            fields.append(f"{col} = {p}")
+            values.append(val.strip())
+
+    if fields:
+        values.append(org_id)
+        conn = get_auth_conn()
+        cur = conn.cursor()
+        cur.execute(
+            f"UPDATE organizations SET {', '.join(fields)} WHERE id = {p}",
+            tuple(values),
+        )
+        conn.commit()
+        conn.close()
+
+    return get_organization_by_id(org_id)
 
 
 def get_user_by_email(email: str) -> dict | None:

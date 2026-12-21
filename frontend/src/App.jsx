@@ -22,8 +22,16 @@ import VoiceRecorder from "./components/VoiceRecorder";
 import ResultCard from "./components/ResultCard";
 import AuthScreen from "./components/AuthScreen";
 import PermissionsModal from "./components/PermissionsModal";
+import CompanyProfilePage from "./components/CompanyProfilePage";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+function getWorkspaceInitials(name = "WS") {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "WS";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 export default function App() {
   const [token, setToken] = useState(() =>
@@ -44,6 +52,10 @@ export default function App() {
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Switch between main chat workspace and full-page Company Profile
+  const [activeView, setActiveView] = useState("chat"); // "chat" | "company"
+  const [workspace, setWorkspace] = useState(null);
 
   // Load saved color mode from localStorage (defaults to "light" on first visit)
   const [theme, setTheme] = useState(
@@ -114,6 +126,8 @@ export default function App() {
     setMessages([]);
     setSchema({ tables: [], business_definitions: [] });
     setSidebarOpen(false);
+    setActiveView("chat");
+    setWorkspace(null);
     setThreadId(crypto.randomUUID());
   };
 
@@ -146,9 +160,21 @@ export default function App() {
     }
   };
 
+  const fetchWorkspace = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/workspace`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.workspace) setWorkspace(data.workspace);
+    } catch (err) {
+      console.error("Workspace fetch error:", err);
+    }
+  };
+
   useEffect(() => {
     if (token) {
       fetchSchema();
+      fetchWorkspace();
     }
   }, [token]);
 
@@ -482,6 +508,23 @@ export default function App() {
     return <AuthScreen onAuthSuccess={handleAuthSuccess} />;
   }
 
+  // Full-page executive Company Profile view when user clicks the corner avatar
+  if (activeView === "company") {
+    return (
+      <CompanyProfilePage
+        authFetch={authFetch}
+        user={user}
+        onBack={() => setActiveView("chat")}
+        onWorkspaceUpdated={(updatedOrg) => {
+          setWorkspace(updatedOrg);
+          const nextUser = { ...user, org_name: updatedOrg.name };
+          setUser(nextUser);
+          localStorage.setItem("clarifysql_user", JSON.stringify(nextUser));
+        }}
+      />
+    );
+  }
+
   return (
     <div className="h-dvh flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden relative transition-colors">
       {/* Desktop Sidebar (always visible on lg+) */}
@@ -617,6 +660,25 @@ export default function App() {
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
             </button>
+
+            {/* Clickable Company Workspace Profile Avatar */}
+            <button
+              type="button"
+              onClick={() => setActiveView("company")}
+              title={`${workspace?.name || user?.org_name || "Company"} Profile`}
+              aria-label="Open company profile"
+              className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500/40 transition shrink-0 cursor-pointer flex items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-700 text-white text-[11px] font-bold shadow-xs"
+            >
+              {workspace?.logo_url ? (
+                <img
+                  src={workspace.logo_url}
+                  alt={workspace.name || "Company"}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                getWorkspaceInitials(workspace?.name || user?.org_name)
+              )}
+            </button>
           </div>
         </header>
 
@@ -624,7 +686,6 @@ export default function App() {
         <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
           <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5">
             {messages.length === 0 ? (
-              /* Empty State */
               <div className="pt-8 sm:pt-12 pb-6 flex flex-col items-center text-center px-2">
                 <div className="mb-5 sm:mb-6 flex items-center gap-2.5 sm:gap-3">
                   <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-center">
@@ -694,7 +755,6 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              /* Message Stream */
               messages.map((msg, idx) => {
                 if (msg.role === "user") {
                   return (

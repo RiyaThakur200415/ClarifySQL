@@ -30,6 +30,7 @@ from auth import (
     log_audit_event,
     require_role,
     set_table_permission,
+    update_organization_profile,
     update_user_role,
     verify_password,
 )
@@ -96,8 +97,6 @@ class RegisterRequest(BaseModel):
     username: str
     email: str
     password: str
-    # Provide org_name to create a new workspace (as admin),
-    # OR join_code to join an existing workspace (as viewer)
     org_name: str | None = None
     join_code: str | None = None
 
@@ -126,6 +125,15 @@ class AddTeammateRequest(BaseModel):
 
 class SharedQueryRequest(BaseModel):
     question: str
+
+
+class WorkspaceUpdateRequest(BaseModel):
+    name: str | None = None
+    logo_url: str | None = None
+    industry: str | None = None
+    website: str | None = None
+    description: str | None = None
+    contact_email: str | None = None
 
 
 class AskRequest(BaseModel):
@@ -184,7 +192,6 @@ def _format_graph_response(
     org_id = user.get("org_id", 1) if user else 1
     if sql:
         try:
-            # Enforce this specific workspace's RBAC rules
             check_sql_table_permissions(sql, user_role, org_id=org_id)
         except HTTPException as exc:
             log_audit_event(
@@ -325,6 +332,66 @@ def get_me(current_user: dict = Depends(get_current_user)):
         "join_code": org["join_code"] if org else "",
     }
     return {"user": user}
+
+
+@app.get("/workspace")
+def get_workspace_profile(current_user: dict = Depends(get_current_user)):
+    """Return company profile details + live workspace stats scoped to the caller's org."""
+    org_id = current_user["org_id"]
+    org = get_organization_by_id(org_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    # Only admins receive the shareable invite code
+    workspace = {**org}
+    if current_user["role"] != "admin":
+        workspace["join_code"] = ""
+
+    members = get_all_users(org_id=org_id)
+    logs = get_recent_audit_logs(limit=200, org_id=org_id)
+    tables = get_schema_documents()
+    blocked = get_blocked_tables_for_role(current_user["role"], org_id=org_id)
+    visible_tables = [
+        t for t in tables
+        if t.get("table_name", t.get("name", "")).lower() not in blocked
+    ]
+
+    return {
+        "workspace": workspace,
+        "stats": {
+            "member_count": len(members),
+            "table_count": len(visible_tables),
+            "query_count": len(logs),
+        },
+    }
+
+
+@app.patch("/workspace")
+def update_workspace(
+    req: WorkspaceUpdateRequest,
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Allow an Admin to update their company's profile photo and details."""
+    if req.name is not None and not req.name.strip():
+        raise HTTPException(status_code=400, detail="Workspace name cannot be empty.")
+
+    # Cap inline logo size (~200 KB file) so Neon Postgres stays fast and free
+    if req.logo_url is not None and len(req.logo_url) > 300_000:
+        raise HTTPException(
+            status_code=413,
+            detail="Profile image is too large. Please upload an image under 200 KB or paste an image URL.",
+        )
+
+    updated = update_organization_profile(
+        org_id=current_user["org_id"],
+        name=req.name,
+        logo_url=req.logo_url,
+        industry=req.industry,
+        website=req.website,
+        description=req.description,
+        contact_email=req.contact_email,
+    )
+    return {"status": "updated", "workspace": updated}
 
 
 @app.get("/admin/permissions")
