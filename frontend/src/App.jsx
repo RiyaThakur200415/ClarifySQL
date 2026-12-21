@@ -8,11 +8,13 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Moon,
   RotateCcw,
   Send,
   Shield,
   ShieldCheck,
   Sparkles,
+  Sun,
   X,
 } from "lucide-react";
 import SchemaSidebar from "./components/SchemaSidebar";
@@ -42,6 +44,26 @@ export default function App() {
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Load saved color mode from localStorage (defaults to "light" on first visit)
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("clarifysql_theme") || "light"
+  );
+
+  // Sync Tailwind's "dark" class on <html> so every dark:* style updates instantly
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    localStorage.setItem("clarifysql_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () =>
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
   const [schema, setSchema] = useState({
     tables: [],
@@ -461,7 +483,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-dvh flex bg-slate-50 text-slate-900 overflow-hidden relative">
+    <div className="h-dvh flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden relative transition-colors">
       {/* Desktop Sidebar (always visible on lg+) */}
       <div className="hidden lg:flex h-full shrink-0">
         <SchemaSidebar
@@ -513,45 +535,64 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Workspace */}
-      <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-50/70 via-white to-violet-50/40 min-w-0">
+      {/* Main Workspace (switches smoothly between light gradient and dark slate) */}
+      <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-50/70 via-white to-violet-50/40 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/30 min-w-0 transition-colors">
         {/* Header */}
-        <header className="min-h-14 sm:h-16 px-3 sm:px-6 py-2 border-b border-slate-200/80 bg-white/80 backdrop-blur-md flex items-center justify-between gap-2 shrink-0 z-10">
+        <header className="min-h-14 sm:h-16 px-3 sm:px-6 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md flex items-center justify-between gap-2 shrink-0 z-10 transition-colors">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open menu"
-              className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
+              className="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center shrink-0">
-              <BarChart3 className="w-5 h-5 text-indigo-600" />
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-100 dark:border-indigo-900 items-center justify-center shrink-0">
+              <BarChart3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm font-semibold text-slate-900 truncate">
+              <h1 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 Analytics Assistant
               </h1>
-              <p className="hidden md:block text-xs text-slate-500 truncate">
+              <p className="hidden md:block text-xs text-slate-500 dark:text-slate-400 truncate">
                 Ask by text or voice in any language—ambiguous queries are clarified before running SQL.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* Light / Dark Mode Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={
+                theme === "dark"
+                  ? "Switch to light mode"
+                  : "Switch to dark mode"
+              }
+              aria-label="Toggle color mode"
+              className="inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded-full text-xs font-medium bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-amber-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+            >
+              {theme === "dark" ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+            </button>
+
             {messages.length > 0 && (
               <button
                 onClick={handleNewChat}
                 title="New Chat"
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                 <span className="hidden sm:inline">New Chat</span>
               </button>
             )}
-            <div className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               Read-Only SQLite Guardrails Active
             </div>
             {user.role === "admin" && (
@@ -559,19 +600,19 @@ export default function App() {
                 type="button"
                 onClick={() => setShowPermissions(true)}
                 title="Permissions"
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Permissions</span>
               </button>
             )}
-            <span className="px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+            <span className="px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-semibold uppercase tracking-wide bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
               {user.role}
             </span>
             <button
               onClick={handleLogout}
               title={`Signed in as ${user.email}`}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 border border-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-slate-800 hover:bg-red-50 dark:hover:bg-red-950/50 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -586,66 +627,66 @@ export default function App() {
               /* Empty State */
               <div className="pt-8 sm:pt-12 pb-6 flex flex-col items-center text-center px-2">
                 <div className="mb-5 sm:mb-6 flex items-center gap-2.5 sm:gap-3">
-                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
-                    <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500" />
+                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-center">
+                    <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500 dark:text-indigo-400" />
                   </div>
                   <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-md flex items-center justify-center">
                     <Layers className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
                   </div>
-                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center">
-                    <Sparkles className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500" />
+                  <div className="w-12 h-11 sm:w-16 sm:h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-center">
+                    <Sparkles className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-500 dark:text-indigo-400" />
                   </div>
                 </div>
 
-                <h2 className="text-lg sm:text-xl font-semibold text-slate-900">
+                <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
                   Ask a question about your e-commerce data
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 max-w-md">
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-md">
                   Try a vague question like{" "}
-                  <span className="italic text-slate-600">
+                  <span className="italic text-slate-600 dark:text-slate-300">
                     "Who are our best customers?"
                   </span>{" "}
                   or click the mic to speak.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6 sm:mt-8 w-full max-w-2xl text-left">
-                  <div className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">
-                      <MessageSquare className="w-4 h-4 text-indigo-600" />
+                  <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 flex items-center justify-center shrink-0">
+                      <MessageSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-slate-800">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                         Clarifies your intent
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Asks follow-ups for ambiguous queries
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">
-                      <Code2 className="w-4 h-4 text-indigo-600" />
+                  <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 flex items-center justify-center shrink-0">
+                      <Code2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-slate-800">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                         Generates safe SQL
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Using your e-commerce schema
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-white/90 border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">
-                      <Layers className="w-4 h-4 text-indigo-600" />
+                  <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-slate-800">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                         Delivers analytics
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Answers, tables, and insights
                       </p>
                     </div>
@@ -669,23 +710,23 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
+                      className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                          <div className="w-9 h-9 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                           </div>
                           <div>
-                            <h3 className="text-sm font-semibold text-slate-900">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                               Dataset Ready: {msg.tableName}
                             </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                               Added to SQLite and indexed in FAISS for semantic search.
                             </p>
                           </div>
                         </div>
-                        <span className="self-start px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        <span className="self-start px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
                           {msg.rowCount} rows · {msg.columns.length} columns
                         </span>
                       </div>
@@ -704,7 +745,7 @@ export default function App() {
                               return (
                                 <span
                                   key={cIdx}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-slate-50 border border-slate-200 text-slate-700 font-medium"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium"
                                 >
                                   {colName}
                                   {colType && (
@@ -728,9 +769,9 @@ export default function App() {
                             <button
                               key={qIdx}
                               onClick={() => handleSend(q)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-700 border border-indigo-200/70 transition-colors cursor-pointer text-left"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-indigo-50/70 dark:bg-indigo-950/60 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800 transition-colors cursor-pointer text-left"
                             >
-                              <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                              <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
                               {q}
                             </button>
                           ))}
@@ -744,15 +785,15 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-amber-200/90 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
+                      className="bg-white dark:bg-slate-900 border border-amber-200/90 dark:border-amber-800/70 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
                     >
                       <div>
-                        <div className="flex items-center gap-2 text-amber-700 text-xs font-semibold uppercase tracking-wider">
+                        <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold uppercase tracking-wider">
                           <Sparkles className="w-4 h-4" />
                           Clarification Needed
                         </div>
                         {msg.reason && (
-                          <p className="text-xs text-slate-500 mt-1">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                             {msg.reason}
                           </p>
                         )}
@@ -760,7 +801,7 @@ export default function App() {
 
                       {msg.questions.map((qItem, qIdx) => (
                         <div key={qIdx} className="space-y-2">
-                          <p className="text-sm text-slate-800 font-medium">
+                          <p className="text-sm text-slate-800 dark:text-slate-100 font-medium">
                             {qItem.question}
                           </p>
                           <div className="flex flex-wrap gap-2">
@@ -782,8 +823,8 @@ export default function App() {
                                     isSelected
                                       ? "bg-indigo-600 text-white border-indigo-600"
                                       : msg.resolved
-                                      ? "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed"
-                                      : "bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 border-indigo-200 cursor-pointer"
+                                      ? "bg-slate-50 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed"
+                                      : "bg-indigo-50/70 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 cursor-pointer"
                                   }`}
                                 >
                                   {opt}
@@ -801,7 +842,7 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-sm text-sm text-slate-700 leading-relaxed break-words"
+                      className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-sm text-sm text-slate-700 dark:text-slate-200 leading-relaxed break-words"
                     >
                       {msg.content}
                     </div>
@@ -812,7 +853,7 @@ export default function App() {
                   return (
                     <div
                       key={idx}
-                      className="bg-red-50 border border-red-200 rounded-2xl px-4 sm:px-5 py-3.5 text-xs sm:text-sm text-red-700 break-words"
+                      className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-2xl px-4 sm:px-5 py-3.5 text-xs sm:text-sm text-red-700 dark:text-red-300 break-words"
                     >
                       {msg.content}
                     </div>
@@ -841,8 +882,8 @@ export default function App() {
             )}
 
             {loading && (
-              <div className="bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-xs inline-flex items-center gap-2.5 text-xs text-slate-600">
-                <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-xs inline-flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+                <Loader2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 animate-spin" />
                 Analyzing schema &amp; generating SQL...
               </div>
             )}
@@ -852,13 +893,13 @@ export default function App() {
         </main>
 
         {/* Bottom Input Bar */}
-        <footer className="px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-t from-white via-white/90 to-transparent shrink-0">
+        <footer className="px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-slate-950 dark:via-slate-950/90 dark:to-transparent shrink-0 transition-colors">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
-            className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-2 bg-white border border-slate-200 rounded-2xl p-1.5 sm:p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400 transition-all"
+            className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-1.5 sm:p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-400 transition-all"
           >
             <VoiceRecorder
               onTranscribed={(payload) => {
@@ -885,13 +926,13 @@ export default function App() {
                   ? "Transcribing & translating..."
                   : "Ask a question..."
               }
-              className="flex-1 min-w-0 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-1.5 sm:px-2"
+              className="flex-1 min-w-0 bg-transparent text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none px-1.5 sm:px-2"
               disabled={loading || voiceStatus !== "idle"}
             />
             <button
               type="submit"
               disabled={!input.trim() || loading || voiceStatus !== "idle"}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 dark:disabled:bg-indigo-900/60 text-white transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Send</span>
