@@ -1,4 +1,5 @@
 import sqlite3
+import time
 import sqlglot
 from sqlglot import exp
 from dotenv import load_dotenv
@@ -10,6 +11,9 @@ from engine.llm_utils import generate_with_retry
 load_dotenv()
 client = genai.Client()
 
+MAX_ROWS = 500
+QUERY_TIMEOUT_SECONDS = 5
+
 FORBIDDEN_NODES = (
     exp.Insert,
     exp.Update,
@@ -20,11 +24,13 @@ FORBIDDEN_NODES = (
     exp.Command,
 )
 
+
 class SQLOutput(BaseModel):
     sql: str = Field(description="A valid, read-only SQLite SELECT query.")
     explanation: str = Field(
         description="A brief 1-sentence explanation of what the query calculates."
     )
+
 
 def validate_read_only_sql(sql: str) -> str:
     statements = sqlglot.parse(sql, read="sqlite")
@@ -39,7 +45,12 @@ def validate_read_only_sql(sql: str) -> str:
         if isinstance(node, FORBIDDEN_NODES):
             raise ValueError(f"Blocked forbidden SQL operation: {type(node).__name__}")
 
-    return sql.strip()
+    # Enforce a safe max row cap if the query doesn't already specify a LIMIT
+    if isinstance(stmt, exp.Select) and stmt.args.get("limit") is None:
+        stmt = stmt.limit(MAX_ROWS)
+
+    return stmt.sql(dialect="sqlite")
+
 
 def generate_sql(
     question: str,
@@ -87,17 +98,33 @@ User Clarifications:
     )
     return response.parsed
 
+
 def execute_sql(sql: str, db_path: str = "ecommerce.db") -> dict:
     safe_sql = validate_read_only_sql(sql)
 
     # Open SQLite in read-only URI mode as a second defense layer
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    cur = conn.cursor()
-    cur.execute(safe_sql)
+    deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
 
-    columns = [desc[0] for desc in cur.description]
-    raw_rows = cur.fetchall()
-    conn.close()
+    def _timeout_handler():
+        # Return 1 to abort the query if it exceeds QUERY_TIMEOUT_SECONDS
+        return 1 if time.monotonic() > deadline else 0
+
+    conn.set_progress_handler(_timeout_handler, 1000)
+
+    try:
+        cur = conn.cursor()
+        cur.execute(safe_sql)
+        columns = [desc[0] for desc in cur.description] if cur.description else []
+        raw_rows = cur.fetchall()
+    except sqlite3.OperationalError as exc:
+        if "interrupted" in str(exc).lower():
+            raise ValueError(
+                f"Query timed out after {QUERY_TIMEOUT_SECONDS}s. Please narrow your question."
+            )
+        raise
+    finally:
+        conn.close()
 
     rows = [dict(zip(columns, row)) for row in raw_rows]
     return {"columns": columns, "rows": rows}
