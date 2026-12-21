@@ -1,7 +1,23 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Check, Loader2, Shield, Table2, X } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  History,
+  Loader2,
+  RefreshCw,
+  Shield,
+  Table2,
+  Users,
+  X,
+} from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+const STATUS_STYLES = {
+  completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  blocked_rbac: "bg-amber-50 text-amber-700 border-amber-200",
+  error: "bg-red-50 text-red-700 border-red-200",
+};
 
 export default function PermissionsModal({
   isOpen,
@@ -9,17 +25,19 @@ export default function PermissionsModal({
   authFetch,
   onPermissionsChanged,
 }) {
+  const [activeTab, setActiveTab] = useState("permissions"); // "permissions" | "users" | "logs"
   const [matrix, setMatrix] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [savingKey, setSavingKey] = useState(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const loadPermissions = async () => {
-      setLoading(true);
-      setError("");
-      try {
+  const loadTabData = async (tab) => {
+    setLoading(true);
+    setError("");
+    try {
+      if (tab === "permissions") {
         const res = await authFetch(`${API_BASE}/admin/permissions`);
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -27,14 +45,35 @@ export default function PermissionsModal({
         }
         const data = await res.json();
         setMatrix(data.matrix || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
+      } else if (tab === "users") {
+        const res = await authFetch(`${API_BASE}/admin/users`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Failed to load users.");
+        }
+        const data = await res.json();
+        setUsers(data.users || []);
+      } else if (tab === "logs") {
+        const res = await authFetch(`${API_BASE}/admin/audit-logs?limit=50`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Failed to load audit logs.");
+        }
+        const data = await res.json();
+        setLogs(data.logs || []);
       }
-    };
-    loadPermissions();
-  }, [isOpen]);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      loadTabData(activeTab);
+    }
+  }, [isOpen, activeTab]);
 
   const handleToggle = async (tableName, role, currentAllowed) => {
     const nextAllowed = !currentAllowed;
@@ -42,7 +81,6 @@ export default function PermissionsModal({
     setSavingKey(key);
     setError("");
 
-    // Optimistic update
     setMatrix((prev) =>
       prev.map((row) =>
         row.table_name === tableName ? { ...row, [role]: nextAllowed } : row
@@ -65,7 +103,6 @@ export default function PermissionsModal({
       }
       onPermissionsChanged?.();
     } catch (err) {
-      // Revert optimistic update on failure
       setMatrix((prev) =>
         prev.map((row) =>
           row.table_name === tableName ? { ...row, [role]: currentAllowed } : row
@@ -77,11 +114,42 @@ export default function PermissionsModal({
     }
   };
 
+  const handleRoleChange = async (userId, nextRole, prevRole) => {
+    const key = `user:${userId}`;
+    setSavingKey(key);
+    setError("");
+
+    // Optimistic update
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, role: nextRole } : u))
+    );
+
+    try {
+      const res = await authFetch(`${API_BASE}/admin/users/${userId}/role`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "Failed to update user role.");
+      }
+    } catch (err) {
+      // Revert if backend rejected (e.g., self-demotion guard)
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, role: prevRole } : u))
+      );
+      setError(err.message);
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4">
-      <div className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -90,20 +158,56 @@ export default function PermissionsModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 truncate">
-                Role Permission Matrix
+                Admin Console
               </h2>
               <p className="text-xs text-slate-500">
-                Control which database tables each role can see and query.
+                Manage table permissions, team roles, and live query audit logs.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close permissions modal"
+            aria-label="Close admin console"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Tab Strip */}
+        <div className="px-4 sm:px-6 pt-3 border-b border-slate-200 bg-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {[
+              { id: "permissions", label: "Permissions", icon: Shield },
+              { id: "users", label: "Users", icon: Users },
+              { id: "logs", label: "Audit Logs", icon: History },
+            ].map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
+                    active
+                      ? "border-indigo-600 text-indigo-700"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => loadTabData(activeTab)}
+            title="Refresh tab"
+            className="p-1.5 mb-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
 
@@ -119,9 +223,9 @@ export default function PermissionsModal({
           {loading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
               <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-              Loading permission matrix...
+              Loading {activeTab}...
             </div>
-          ) : (
+          ) : activeTab === "permissions" ? (
             <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left text-sm min-w-[420px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
@@ -193,14 +297,107 @@ export default function PermissionsModal({
                 </tbody>
               </table>
             </div>
+          ) : activeTab === "users" ? (
+            <div className="border border-slate-200 rounded-xl overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm min-w-[460px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
+                      User
+                    </th>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
+                      Email
+                    </th>
+                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold text-right whitespace-nowrap">
+                      Role
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/60">
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-slate-800 whitespace-nowrap">
+                        {u.username || "—"}
+                      </td>
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-slate-600 font-mono text-xs whitespace-nowrap">
+                        {u.email}
+                      </td>
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right whitespace-nowrap">
+                        <select
+                          value={u.role}
+                          disabled={savingKey === `user:${u.id}`}
+                          onChange={(e) =>
+                            handleRoleChange(u.id, e.target.value, u.role)
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:outline-none cursor-pointer disabled:opacity-60"
+                        >
+                          <option value="viewer">viewer</option>
+                          <option value="analyst">analyst</option>
+                          <option value="admin">admin</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-500">
+              No audit logs yet. Ask a question to see live entries appear here.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {logs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-semibold border ${
+                          STATUS_STYLES[log.status] ||
+                          "bg-slate-100 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        {log.status}
+                      </span>
+                      <span className="font-mono text-slate-700">
+                        {log.user_email || "unknown"}
+                      </span>
+                      <span className="uppercase text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                        {log.user_role}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      {log.latency_ms != null ? `${(log.latency_ms / 1000).toFixed(2)}s · ` : ""}
+                      {log.row_count} rows ·{" "}
+                      {new Date(log.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                  <p className="text-xs font-medium text-slate-800 break-words">
+                    {log.question}
+                  </p>
+                  {log.sql_query && (
+                    <pre className="p-2 rounded-lg bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto">
+                      {log.sql_query}
+                    </pre>
+                  )}
+                  {log.error_message && (
+                    <p className="text-[11px] text-red-600 break-words">
+                      {log.error_message}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
           )}
         </div>
 
         {/* Modal Footer */}
         <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
           <p className="text-[11px] text-slate-500">
-            Changes save directly to <code className="font-mono">auth.db</code>{" "}
-            and take effect immediately.
+            Changes save directly to your database and take effect immediately.
           </p>
           <button
             type="button"
