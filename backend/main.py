@@ -2,33 +2,30 @@ import os
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google.genai import types
 from langgraph.types import Command
 from pydantic import BaseModel
-from db.setup_db import create_ecommerce_db
 
 from auth import (
     check_sql_table_permissions,
     create_access_token,
+    create_user,
     get_all_table_permissions,
-    get_auth_conn,
     get_blocked_tables_for_role,
     get_current_user,
-    hash_password,
+    get_user_by_email,
     init_auth_db,
+    log_audit_event,
     require_role,
     set_table_permission,
     verify_password,
-    create_user,
-    get_user_by_email,
-    log_audit_event,
 )
 from db.csv_loader import import_csv_to_sqlite
 from db.schema_loader import BUSINESS_DEFINITIONS, TABLE_DESCRIPTIONS, get_schema_documents
+from db.setup_db import create_ecommerce_db
 from engine.graph import clarify_graph
 from engine.llm_utils import generate_with_retry
 from rag.faiss_retriever import build_faiss_index
@@ -56,6 +53,7 @@ def startup_event():
     if needs_seed:
         create_ecommerce_db(db_path)
         build_faiss_index()
+
 
 # Allow local Vite dev server + production Vercel frontend
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").strip()
@@ -121,6 +119,8 @@ def _format_graph_response(
     thread_id: str,
     latency_ms: int | None = None,
     user_role: str = "viewer",
+    user: dict | None = None,
+    question: str = "",
 ) -> dict:
     if "__interrupt__" in result:
         payload = result["__interrupt__"][0].value
@@ -141,7 +141,32 @@ def _format_graph_response(
 
     sql = result.get("sql", "")
     if sql:
-        check_sql_table_permissions(sql, user_role)
+        try:
+            check_sql_table_permissions(sql, user_role)
+        except HTTPException as exc:
+            log_audit_event(
+                user=user,
+                question=question,
+                sql_query=sql,
+                status="blocked_rbac",
+                latency_ms=latency_ms,
+                retries=result.get("retries", 0),
+                error_message=str(exc.detail),
+            )
+            raise
+
+    rows = result.get("rows", [])
+    error = result.get("error")
+    log_audit_event(
+        user=user,
+        question=question,
+        sql_query=sql,
+        status="error" if error else "completed",
+        row_count=len(rows),
+        latency_ms=latency_ms,
+        retries=result.get("retries", 0),
+        error_message=error,
+    )
 
     return {
         "status": "completed",
@@ -150,11 +175,17 @@ def _format_graph_response(
         "sql": sql,
         "explanation": result.get("explanation", ""),
         "columns": result.get("columns", []),
-        "rows": result.get("rows", []),
-        "error": result.get("error"),
+        "rows": rows,
+        "error": error,
         "latency_ms": latency_ms,
         "retries": result.get("retries", 0),
     }
+
+
+@app.get("/health")
+def health_check():
+    """Lightweight endpoint for uptime monitors and Render health checks."""
+    return {"status": "ok"}
 
 
 @app.post("/auth/register")
@@ -175,6 +206,7 @@ def register(req: RegisterRequest):
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
+@app.post("/auth/login")
 def login(req: LoginRequest):
     email = req.email.strip().lower()
     row = get_user_by_email(email)
@@ -264,7 +296,14 @@ def ask_question(
         config=config,
     )
     latency_ms = round((time.perf_counter() - start) * 1000)
-    return _format_graph_response(result, thread_id, latency_ms, current_user["role"])
+    return _format_graph_response(
+        result,
+        thread_id,
+        latency_ms,
+        current_user["role"],
+        user=current_user,
+        question=req.question,
+    )
 
 
 @app.post("/clarify")
@@ -278,7 +317,14 @@ def submit_clarification(
     start = time.perf_counter()
     result = clarify_graph.invoke(Command(resume=answers_payload), config=config)
     latency_ms = round((time.perf_counter() - start) * 1000)
-    return _format_graph_response(result, req.thread_id, latency_ms, current_user["role"])
+    return _format_graph_response(
+        result,
+        req.thread_id,
+        latency_ms,
+        current_user["role"],
+        user=current_user,
+        question="clarification_reply",
+    )
 
 
 @app.post("/transcribe", response_model=TranscriptionResult)
