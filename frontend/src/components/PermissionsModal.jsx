@@ -13,10 +13,14 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
+// Translucent dark-mode status pills keep semantic color without harsh bright backgrounds
 const STATUS_STYLES = {
-  completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  blocked_rbac: "bg-amber-50 text-amber-700 border-amber-200",
-  error: "bg-red-50 text-red-700 border-red-200",
+  completed:
+    "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30",
+  blocked_rbac:
+    "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+  error:
+    "bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30",
 };
 
 export default function PermissionsModal({
@@ -148,19 +152,19 @@ export default function PermissionsModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4">
-      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4">
+      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/70 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
-              <Shield className="w-4 h-4 text-indigo-600" />
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-100 dark:border-indigo-500/30 flex items-center justify-center shrink-0">
+              <Shield className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 Admin Console
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Manage table permissions, team roles, and live query audit logs.
               </p>
             </div>
@@ -169,14 +173,14 @@ export default function PermissionsModal({
             type="button"
             onClick={onClose}
             aria-label="Close admin console"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tab Strip */}
-        <div className="px-4 sm:px-6 pt-3 border-b border-slate-200 bg-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-6 pt-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1 overflow-x-auto">
             {[
               { id: "permissions", label: "Permissions", icon: Shield },
@@ -191,8 +195,8 @@ export default function PermissionsModal({
                   onClick={() => setActiveTab(id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
                     active
-                      ? "border-indigo-600 text-indigo-700"
-                      : "border-transparent text-slate-500 hover:text-slate-800"
+                      ? "border-indigo-600 dark:border-indigo-400 text-indigo-700 dark:text-indigo-300"
+                      : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -205,7 +209,7 @@ export default function PermissionsModal({
             type="button"
             onClick={() => loadTabData(activeTab)}
             title="Refresh tab"
-            className="p-1.5 mb-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer shrink-0"
+            className="p-1.5 mb-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15 transition cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -214,21 +218,21 @@ export default function PermissionsModal({
         {/* Modal Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1">
           {error && (
-            <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 break-words">
+            <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-xs text-red-700 dark:text-red-300 break-words">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {loading ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+            <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-4 h-4 animate-spin text-indigo-600 dark:text-indigo-400" />
               Loading {activeTab}...
             </div>
           ) : activeTab === "permissions" ? (
-            <div className="border border-slate-200 rounded-xl overflow-x-auto">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
               <table className="w-full text-left text-sm min-w-[420px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
                       Table
@@ -244,12 +248,15 @@ export default function PermissionsModal({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {matrix.map((row) => (
-                    <tr key={row.table_name} className="hover:bg-slate-50/60">
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-mono text-xs font-medium text-slate-800 whitespace-nowrap">
+                    <tr
+                      key={row.table_name}
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+                    >
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-mono text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <Table2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <Table2 className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
                           <span>{row.table_name}</span>
                         </div>
                       </td>
@@ -270,7 +277,9 @@ export default function PermissionsModal({
                                 handleToggle(row.table_name, role, allowed)
                               }
                               className={`inline-flex items-center justify-center w-11 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
-                                allowed ? "bg-indigo-600" : "bg-slate-200"
+                                allowed
+                                  ? "bg-indigo-600"
+                                  : "bg-slate-200 dark:bg-slate-700"
                               }`}
                               title={`${allowed ? "Revoke" : "Grant"} ${row.table_name} for ${role}`}
                             >
@@ -287,7 +296,7 @@ export default function PermissionsModal({
                       })}
 
                       <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-center whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                           <Check className="w-3 h-3" />
                           Full
                         </span>
@@ -298,9 +307,9 @@ export default function PermissionsModal({
               </table>
             </div>
           ) : activeTab === "users" ? (
-            <div className="border border-slate-200 rounded-xl overflow-x-auto">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm min-w-[460px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
                       User
@@ -313,13 +322,16 @@ export default function PermissionsModal({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/60">
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-slate-800 whitespace-nowrap">
+                    <tr
+                      key={u.id}
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+                    >
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {u.username || "—"}
                       </td>
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-slate-600 font-mono text-xs whitespace-nowrap">
+                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-slate-600 dark:text-slate-400 font-mono text-xs whitespace-nowrap">
                         {u.email}
                       </td>
                       <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right whitespace-nowrap">
@@ -329,7 +341,7 @@ export default function PermissionsModal({
                           onChange={(e) =>
                             handleRoleChange(u.id, e.target.value, u.role)
                           }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 focus:border-indigo-400 focus:outline-none cursor-pointer disabled:opacity-60"
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-400 focus:outline-none cursor-pointer disabled:opacity-60"
                         >
                           <option value="viewer">viewer</option>
                           <option value="analyst">analyst</option>
@@ -342,7 +354,7 @@ export default function PermissionsModal({
               </table>
             </div>
           ) : logs.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-500">
+            <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">
               No audit logs yet. Ask a question to see live entries appear here.
             </div>
           ) : (
@@ -350,41 +362,43 @@ export default function PermissionsModal({
               {logs.map((log) => (
                 <div
                   key={log.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-1.5"
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 p-3 space-y-1.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span
                         className={`px-2 py-0.5 rounded-full font-semibold border ${
                           STATUS_STYLES[log.status] ||
-                          "bg-slate-100 text-slate-600 border-slate-200"
+                          "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
                         }`}
                       >
                         {log.status}
                       </span>
-                      <span className="font-mono text-slate-700">
+                      <span className="font-mono text-slate-700 dark:text-slate-300">
                         {log.user_email || "unknown"}
                       </span>
-                      <span className="uppercase text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                      <span className="uppercase text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
                         {log.user_role}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono">
-                      {log.latency_ms != null ? `${(log.latency_ms / 1000).toFixed(2)}s · ` : ""}
+                    <div className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+                      {log.latency_ms != null
+                        ? `${(log.latency_ms / 1000).toFixed(2)}s · `
+                        : ""}
                       {log.row_count} rows ·{" "}
                       {new Date(log.created_at).toLocaleString()}
                     </div>
                   </div>
-                  <p className="text-xs font-medium text-slate-800 break-words">
+                  <p className="text-xs font-medium text-slate-800 dark:text-slate-200 break-words">
                     {log.question}
                   </p>
                   {log.sql_query && (
-                    <pre className="p-2 rounded-lg bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto">
+                    <pre className="p-2 rounded-lg bg-slate-900 dark:bg-slate-950 dark:border dark:border-slate-800 text-emerald-300 text-[11px] font-mono overflow-x-auto">
                       {log.sql_query}
                     </pre>
                   )}
                   {log.error_message && (
-                    <p className="text-[11px] text-red-600 break-words">
+                    <p className="text-[11px] text-red-600 dark:text-red-400 break-words">
                       {log.error_message}
                     </p>
                   )}
@@ -395,8 +409,8 @@ export default function PermissionsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
-          <p className="text-[11px] text-slate-500">
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Changes save directly to your database and take effect immediately.
           </p>
           <button

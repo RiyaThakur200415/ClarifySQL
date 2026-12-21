@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Code2,
   Copy,
@@ -32,7 +32,7 @@ import {
 } from "recharts";
 
 const CHART_COLORS = [
-  "#4f46e5", // Indigo
+  "#6366f1", // Indigo (slightly brighter so it pops in both light & dark modes)
   "#10b981", // Emerald
   "#8b5cf6", // Violet
   "#0ea5e9", // Sky
@@ -44,6 +44,32 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
   const [showSql, setShowSql] = useState(false);
   const [copied, setCopied] = useState(false);
   const [chartType, setChartType] = useState("bar");
+
+  // Watch <html class="dark"> so Recharts SVG colors stay in sync without needing a prop from App.jsx
+  const [isDark, setIsDark] = useState(() =>
+    document.documentElement.classList.contains("dark")
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => {
+      setIsDark(root.classList.contains("dark"));
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+
+  // Recharts SVG theme tokens (gridlines, axis labels, hover cursor, tooltip box)
+  const gridStroke = isDark ? "#1e293b" : "#e2e8f0";
+  const axisTickFill = isDark ? "#94a3b8" : "#64748b";
+  const cursorFill = isDark ? "rgba(99, 102, 241, 0.12)" : "#f1f5f9";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "#0f172a" : "#ffffff",
+    border: `1px solid ${isDark ? "#334155" : "#e2e8f0"}`,
+    borderRadius: "10px",
+    fontSize: "12px",
+    color: isDark ? "#f1f5f9" : "#0f172a",
+  };
 
   const {
     matched_tables = [],
@@ -108,29 +134,29 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
     : 0;
 
   return (
-    <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-4">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-4 transition-colors">
       {/* Execution Trace Strip + Pin Button */}
-      <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100">
+      <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
         {sql && !error && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
             <ShieldCheck className="w-3.5 h-3.5" />
             sqlglot Verified
           </span>
         )}
         {matched_tables.length > 0 && (
-          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">
             FAISS: {matched_tables.length}{" "}
             {matched_tables.length === 1 ? "table" : "tables"}
           </span>
         )}
         {latency_ms != null && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
             <Clock className="w-3 h-3" />
             {(latency_ms / 1000).toFixed(2)}s
           </span>
         )}
         {retries > 0 && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
             <RefreshCw className="w-3 h-3" />
             Self-corrected ({retries}x)
           </span>
@@ -143,7 +169,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
             className={`ml-auto inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${
               isPinned
                 ? "bg-indigo-600 text-white border-indigo-600"
-                : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-600"
+                : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:text-indigo-600 dark:hover:text-indigo-300"
             }`}
           >
             <Bookmark className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
@@ -156,26 +182,26 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
       <div className="space-y-2">
         {matched_tables.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               FAISS RAG Tables:
             </span>
             {matched_tables.map((t) => (
               <span
                 key={t}
-                className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono"
+                className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 font-mono"
               >
                 {t}
               </span>
             ))}
           </div>
         )}
-        <p className="text-slate-800 text-sm leading-relaxed break-words">
+        <p className="text-slate-800 dark:text-slate-200 text-sm leading-relaxed break-words">
           {explanation}
         </p>
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs break-words">
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs break-words">
           Query Error: {error}
         </div>
       )}
@@ -192,12 +218,12 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
             return (
               <div
                 key={col}
-                className="rounded-xl bg-gradient-to-br from-indigo-50/80 to-white border border-indigo-100 px-4 py-3"
+                className="rounded-xl bg-gradient-to-br from-indigo-50/80 to-white dark:from-indigo-500/15 dark:to-slate-900 border border-indigo-100 dark:border-indigo-500/30 px-4 py-3"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   {col.replace(/_/g, " ")}
                 </p>
-                <p className="text-xl sm:text-2xl font-bold text-indigo-700 mt-1">
+                <p className="text-xl sm:text-2xl font-bold text-indigo-700 dark:text-indigo-300 mt-1">
                   {displayVal}
                 </p>
               </div>
@@ -208,26 +234,26 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
 
       {/* Collapsible SQL Preview */}
       {sql && (
-        <div className="border border-slate-200 rounded-xl overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2 bg-slate-50">
+        <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-800/80">
             <button
               onClick={() => setShowSql(!showSql)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
             >
               {showSql ? (
                 <ChevronDown className="w-4 h-4" />
               ) : (
                 <ChevronRight className="w-4 h-4" />
               )}
-              <Code2 className="w-4 h-4 text-indigo-600" />
+              <Code2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               Generated SQL
             </button>
             <button
               onClick={copySql}
-              className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+              className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
               {copied ? (
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
@@ -235,7 +261,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
             </button>
           </div>
           {showSql && (
-            <pre className="p-3 bg-slate-900 text-emerald-300 text-xs font-mono overflow-x-auto">
+            <pre className="p-3 bg-slate-900 dark:bg-slate-950 dark:border-t dark:border-slate-800 text-emerald-300 text-xs font-mono overflow-x-auto">
               {sql}
             </pre>
           )}
@@ -246,22 +272,22 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
       {rows.length > 0 ? (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <Table2 className="w-4 h-4 text-slate-500" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <Table2 className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               Results ({rows.length} {rows.length === 1 ? "row" : "rows"})
             </div>
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-indigo-700 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-500/15 border border-slate-200 dark:border-slate-700 hover:border-indigo-200 dark:hover:border-indigo-500/40 transition-colors cursor-pointer shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Export CSV
             </button>
           </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
             <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500 dark:text-slate-400">
                 <tr>
                   {columns.map((col) => (
                     <th
@@ -273,13 +299,16 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {rows.map((row, i) => (
-                  <tr key={i} className="hover:bg-slate-50/70">
+                  <tr
+                    key={i}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                  >
                     {columns.map((col) => (
                       <td
                         key={col}
-                        className="px-3 sm:px-4 py-2 sm:py-2.5 text-slate-700 whitespace-nowrap"
+                        className="px-3 sm:px-4 py-2 sm:py-2.5 text-slate-700 dark:text-slate-200 whitespace-nowrap"
                       >
                         {row[col] === null ? "—" : String(row[col])}
                       </td>
@@ -292,7 +321,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
         </div>
       ) : (
         !error && (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Query ran successfully and returned 0 rows.
           </p>
         )
@@ -302,20 +331,20 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
       {canChart && (
         <div className="pt-2 space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <BarChart3 className="w-4 h-4 text-indigo-600 shrink-0" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>
                 Visual Breakdown ({numericCols.join(" vs. ")} by {labelCol})
               </span>
             </div>
-            <div className="self-start sm:self-auto flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            <div className="self-start sm:self-auto flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5">
               <button
                 type="button"
                 onClick={() => setChartType("bar")}
                 className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                   chartType === "bar"
-                    ? "bg-white text-indigo-600 shadow-sm"
-                    : "text-slate-500 hover:text-slate-800"
+                    ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
@@ -326,8 +355,8 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                 onClick={() => setChartType("line")}
                 className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                   chartType === "line"
-                    ? "bg-white text-indigo-600 shadow-sm"
-                    : "text-slate-500 hover:text-slate-800"
+                    ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                 }`}
               >
                 <TrendingUp className="w-3.5 h-3.5" />
@@ -339,8 +368,8 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                   onClick={() => setChartType("pie")}
                   className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                     chartType === "pie"
-                      ? "bg-white text-indigo-600 shadow-sm"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 shadow-sm"
+                      : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                   }`}
                 >
                   <PieIcon className="w-3.5 h-3.5" />
@@ -353,7 +382,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
           <div
             className={`${
               chartType === "pie" ? "min-h-64" : "h-56 sm:h-60"
-            } w-full bg-slate-50 rounded-xl p-2.5 sm:p-4 border border-slate-200`}
+            } w-full bg-slate-50 dark:bg-slate-950/60 rounded-xl p-2.5 sm:p-4 border border-slate-200 dark:border-slate-800`}
           >
             {chartType === "pie" && numericCols.length === 1 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
@@ -367,11 +396,8 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                           }),
                           numericCols[0].replace(/_/g, " "),
                         ]}
-                        contentStyle={{
-                          borderRadius: "10px",
-                          border: "1px solid #e2e8f0",
-                          fontSize: "12px",
-                        }}
+                        contentStyle={tooltipStyle}
+                        itemStyle={{ color: isDark ? "#e2e8f0" : "#0f172a" }}
                       />
                       <Pie
                         data={rows}
@@ -383,6 +409,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                         outerRadius={86}
                         paddingAngle={3}
                         cornerRadius={5}
+                        stroke="none"
                       >
                         {rows.map((_, rIdx) => (
                           <Cell
@@ -398,7 +425,7 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       Total
                     </span>
-                    <span className="text-lg font-bold text-slate-800">
+                    <span className="text-lg font-bold text-slate-800 dark:text-slate-100">
                       {pieTotal.toLocaleString(undefined, {
                         maximumFractionDigits: 1,
                       })}
@@ -424,14 +451,16 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                               CHART_COLORS[rIdx % CHART_COLORS.length],
                           }}
                         />
-                        <span className="text-slate-700 break-words min-w-0">
+                        <span className="text-slate-700 dark:text-slate-200 break-words min-w-0">
                           <span className="font-medium">{row[labelCol]}</span>
-                          <span className="text-slate-500 font-mono">
+                          <span className="text-slate-500 dark:text-slate-400 font-mono">
                             {" — "}
                             {val.toLocaleString(undefined, {
                               maximumFractionDigits: 1,
                             })}{" "}
-                            <span className="text-slate-400">({pct}%)</span>
+                            <span className="text-slate-400 dark:text-slate-500">
+                              ({pct}%)
+                            </span>
                           </span>
                         </span>
                       </div>
@@ -445,18 +474,21 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                   <BarChart data={rows}>
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke="#e2e8f0"
+                      stroke={gridStroke}
                       vertical={false}
                     />
                     <XAxis
                       dataKey={labelCol}
-                      tick={{ fontSize: 11, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: axisTickFill }}
                     />
                     <YAxis
                       width={44}
-                      tick={{ fontSize: 11, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: axisTickFill }}
                     />
-                    <Tooltip cursor={{ fill: "#f1f5f9" }} />
+                    <Tooltip
+                      cursor={{ fill: cursorFill }}
+                      contentStyle={tooltipStyle}
+                    />
                     {numericCols.length > 1 && <Legend />}
                     {numericCols.map((col, idx) => (
                       <Bar
@@ -479,18 +511,18 @@ export default function ResultCard({ data, question, isPinned, onTogglePin }) {
                   <LineChart data={rows}>
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke="#e2e8f0"
+                      stroke={gridStroke}
                       vertical={false}
                     />
                     <XAxis
                       dataKey={labelCol}
-                      tick={{ fontSize: 11, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: axisTickFill }}
                     />
                     <YAxis
                       width={44}
-                      tick={{ fontSize: 11, fill: "#64748b" }}
+                      tick={{ fontSize: 11, fill: axisTickFill }}
                     />
-                    <Tooltip />
+                    <Tooltip contentStyle={tooltipStyle} />
                     {numericCols.length > 1 && <Legend />}
                     {numericCols.map((col, idx) => (
                       <Line
