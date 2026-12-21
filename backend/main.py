@@ -10,13 +10,17 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from auth import (
+    DEFAULT_ORG_NAME,
     check_sql_table_permissions,
     create_access_token,
+    create_organization,
     create_user,
     get_all_table_permissions,
     get_all_users,
     get_blocked_tables_for_role,
     get_current_user,
+    get_organization_by_id,
+    get_organization_by_join_code,
     get_recent_audit_logs,
     get_user_by_email,
     init_auth_db,
@@ -89,6 +93,10 @@ class RegisterRequest(BaseModel):
     username: str
     email: str
     password: str
+    # Provide org_name to create a new workspace (as admin),
+    # OR join_code to join an existing workspace (as viewer)
+    org_name: str | None = None
+    join_code: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -159,9 +167,11 @@ def _format_graph_response(
         }
 
     sql = result.get("sql", "")
+    org_id = user.get("org_id", 1) if user else 1
     if sql:
         try:
-            check_sql_table_permissions(sql, user_role)
+            # Enforce this specific workspace's RBAC rules
+            check_sql_table_permissions(sql, user_role, org_id=org_id)
         except HTTPException as exc:
             log_audit_event(
                 user=user,
@@ -220,8 +230,49 @@ def register(req: RegisterRequest):
     if get_user_by_email(email):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
-    user = create_user(username, email, req.password, "viewer")
-    token = create_access_token(user["id"], user["email"], user["role"], user["username"])
+    org_name_input = (req.org_name or "").strip()
+    join_code_input = (req.join_code or "").strip()
+
+    if org_name_input and join_code_input:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either a new workspace name or a join code, not both.",
+        )
+
+    if org_name_input:
+        # Creator of a new workspace becomes its admin
+        org = create_organization(org_name_input)
+        role = "admin"
+    elif join_code_input:
+        # Users joining via invite code start as viewer
+        org = get_organization_by_join_code(join_code_input)
+        if not org:
+            raise HTTPException(
+                status_code=404,
+                detail="Invalid workspace join code. Please check with your admin.",
+            )
+        role = "viewer"
+    else:
+        # Backward-compatible fallback to default Demo Corp workspace
+        org = get_organization_by_id(1) or {
+            "id": 1,
+            "name": DEFAULT_ORG_NAME,
+            "join_code": "DEMO-2026",
+        }
+        role = "viewer"
+
+    user = create_user(username, email, req.password, role, org_id=org["id"])
+    user["org_name"] = org["name"]
+    user["join_code"] = org["join_code"]
+
+    token = create_access_token(
+        user["id"],
+        user["email"],
+        user["role"],
+        user["username"],
+        org_id=org["id"],
+        org_name=org["name"],
+    )
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
@@ -233,25 +284,43 @@ def login(req: LoginRequest):
     if not row or not verify_password(req.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    org_id = row.get("org_id", 1)
+    org_name = row.get("org_name", DEFAULT_ORG_NAME)
     user = {
         "id": row["id"],
+        "org_id": org_id,
+        "org_name": org_name,
+        "join_code": row.get("join_code", ""),
         "username": row["username"],
         "email": row["email"],
         "role": row["role"],
     }
-    token = create_access_token(user["id"], user["email"], user["role"], user["username"])
+    token = create_access_token(
+        user["id"],
+        user["email"],
+        user["role"],
+        user["username"],
+        org_id=org_id,
+        org_name=org_name,
+    )
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
 @app.get("/auth/me")
 def get_me(current_user: dict = Depends(get_current_user)):
-    return {"user": current_user}
+    org = get_organization_by_id(current_user["org_id"])
+    user = {
+        **current_user,
+        "join_code": org["join_code"] if org else "",
+    }
+    return {"user": user}
 
 
 @app.get("/admin/permissions")
 def list_permissions(current_user: dict = Depends(require_role("admin"))):
+    org_id = current_user["org_id"]
     tables = get_schema_documents()
-    saved = get_all_table_permissions()
+    saved = get_all_table_permissions(org_id=org_id)
     lookup = {(p["role"], p["table_name"].lower()): p["allowed"] for p in saved}
 
     matrix = []
@@ -264,7 +333,11 @@ def list_permissions(current_user: dict = Depends(require_role("admin"))):
                 "analyst": lookup.get(("analyst", name), True),
             }
         )
-    return {"matrix": matrix}
+    org = get_organization_by_id(org_id)
+    return {
+        "matrix": matrix,
+        "workspace": org or {"id": org_id, "name": current_user.get("org_name", DEFAULT_ORG_NAME), "join_code": ""},
+    }
 
 
 @app.patch("/admin/permissions")
@@ -272,7 +345,7 @@ def update_permission(
     req: PermissionUpdateRequest,
     current_user: dict = Depends(require_role("admin")),
 ):
-    set_table_permission(req.role, req.table_name, req.allowed)
+    set_table_permission(req.role, req.table_name, req.allowed, org_id=current_user["org_id"])
     return {
         "status": "updated",
         "role": req.role,
@@ -283,7 +356,12 @@ def update_permission(
 
 @app.get("/admin/users")
 def list_users(current_user: dict = Depends(require_role("admin"))):
-    return {"users": get_all_users()}
+    org_id = current_user["org_id"]
+    org = get_organization_by_id(org_id)
+    return {
+        "users": get_all_users(org_id=org_id),
+        "workspace": org or {"id": org_id, "name": current_user.get("org_name", DEFAULT_ORG_NAME), "join_code": ""},
+    }
 
 
 @app.patch("/admin/users/{user_id}/role")
@@ -297,7 +375,7 @@ def change_user_role(
             status_code=400,
             detail="Admins cannot demote their own account.",
         )
-    update_user_role(user_id, req.role)
+    update_user_role(user_id, req.role, org_id=current_user["org_id"])
     return {"status": "updated", "user_id": user_id, "role": req.role}
 
 
@@ -307,13 +385,13 @@ def list_audit_logs(
     current_user: dict = Depends(require_role("admin")),
 ):
     safe_limit = max(1, min(limit, 200))
-    return {"logs": get_recent_audit_logs(safe_limit)}
+    return {"logs": get_recent_audit_logs(safe_limit, org_id=current_user["org_id"])}
 
 
 @app.get("/schema")
 def get_schema(current_user: dict = Depends(get_current_user)):
     tables = get_schema_documents()
-    blocked = get_blocked_tables_for_role(current_user["role"])
+    blocked = get_blocked_tables_for_role(current_user["role"], org_id=current_user["org_id"])
     if blocked:
         tables = [
             t for t in tables
