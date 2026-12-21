@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
+  Building2,
   Check,
+  Copy,
   History,
   Loader2,
   RefreshCw,
   Shield,
   Table2,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
-// Translucent dark-mode status pills keep semantic color without harsh bright backgrounds
 const STATUS_STYLES = {
   completed:
     "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30",
@@ -33,6 +35,17 @@ export default function PermissionsModal({
   const [matrix, setMatrix] = useState([]);
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [workspace, setWorkspace] = useState(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // Local state for the "+ Add Teammate" inline form inside the Users tab
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState("viewer");
+  const [addingUser, setAddingUser] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [savingKey, setSavingKey] = useState(null);
   const [error, setError] = useState("");
@@ -49,6 +62,7 @@ export default function PermissionsModal({
         }
         const data = await res.json();
         setMatrix(data.matrix || []);
+        if (data.workspace) setWorkspace(data.workspace);
       } else if (tab === "users") {
         const res = await authFetch(`${API_BASE}/admin/users`);
         if (!res.ok) {
@@ -57,6 +71,7 @@ export default function PermissionsModal({
         }
         const data = await res.json();
         setUsers(data.users || []);
+        if (data.workspace) setWorkspace(data.workspace);
       } else if (tab === "logs") {
         const res = await authFetch(`${API_BASE}/admin/audit-logs?limit=50`);
         if (!res.ok) {
@@ -78,6 +93,49 @@ export default function PermissionsModal({
       loadTabData(activeTab);
     }
   }, [isOpen, activeTab]);
+
+  const handleCopyJoinCode = () => {
+    if (!workspace?.join_code) return;
+    navigator.clipboard.writeText(workspace.join_code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1500);
+  };
+
+  const handleAddTeammate = async (e) => {
+    e.preventDefault();
+    if (!newName.trim() || !newEmail.trim() || newPassword.length < 6) return;
+
+    setAddingUser(true);
+    setError("");
+    try {
+      const res = await authFetch(`${API_BASE}/admin/users`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: newName.trim(),
+          email: newEmail.trim().toLowerCase(),
+          password: newPassword,
+          role: newRole,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Failed to add teammate.");
+      }
+
+      // Append the newly created teammate right into the table
+      setUsers((prev) => [...prev, data.user]);
+      setNewName("");
+      setNewEmail("");
+      setNewPassword("");
+      setNewRole("viewer");
+      setShowAddForm(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAddingUser(false);
+    }
+  };
 
   const handleToggle = async (tableName, role, currentAllowed) => {
     const nextAllowed = !currentAllowed;
@@ -123,7 +181,6 @@ export default function PermissionsModal({
     setSavingKey(key);
     setError("");
 
-    // Optimistic update
     setUsers((prev) =>
       prev.map((u) => (u.id === userId ? { ...u, role: nextRole } : u))
     );
@@ -139,7 +196,6 @@ export default function PermissionsModal({
         throw new Error(errData.detail || "Failed to update user role.");
       }
     } catch (err) {
-      // Revert if backend rejected (e.g., self-demotion guard)
       setUsers((prev) =>
         prev.map((u) => (u.id === userId ? { ...u, role: prevRole } : u))
       );
@@ -163,9 +219,10 @@ export default function PermissionsModal({
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 Admin Console
+                {workspace?.name ? ` · ${workspace.name}` : ""}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Manage table permissions, team roles, and live query audit logs.
+                Manage table permissions, teammates, invite code, and live audit logs.
               </p>
             </div>
           </div>
@@ -307,51 +364,160 @@ export default function PermissionsModal({
               </table>
             </div>
           ) : activeTab === "users" ? (
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm min-w-[460px]">
-                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
-                      User
-                    </th>
-                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
-                      Email
-                    </th>
-                    <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold text-right whitespace-nowrap">
-                      Role
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {users.map((u) => (
-                    <tr
-                      key={u.id}
-                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+            <div className="space-y-4">
+              {/* Shareable Workspace Join Code + Add Teammate Trigger */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 px-4 py-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                      {workspace?.name || "Workspace"} Invite Code
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                      Share{" "}
+                      <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/30">
+                        {workspace?.join_code || "—"}
+                      </span>{" "}
+                      so teammates can join via Sign Up.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyJoinCode}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100/70 dark:hover:bg-indigo-500/20 transition cursor-pointer"
+                  >
+                    {copiedCode ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedCode ? "Copied" : "Copy Code"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    Add Teammate
+                  </button>
+                </div>
+              </div>
+
+              {/* Inline Add Teammate Form */}
+              {showAddForm && (
+                <form
+                  onSubmit={handleAddTeammate}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-3"
+                >
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Add a teammate directly to {workspace?.name || "this workspace"}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="Full name"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="Email address"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Temp password (6+ chars)"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                    />
+                    <select
+                      value={newRole}
+                      onChange={(e) => setNewRole(e.target.value)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-400 cursor-pointer"
                     >
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                        {u.username || "—"}
-                      </td>
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-slate-600 dark:text-slate-400 font-mono text-xs whitespace-nowrap">
-                        {u.email}
-                      </td>
-                      <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right whitespace-nowrap">
-                        <select
-                          value={u.role}
-                          disabled={savingKey === `user:${u.id}`}
-                          onChange={(e) =>
-                            handleRoleChange(u.id, e.target.value, u.role)
-                          }
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-400 focus:outline-none cursor-pointer disabled:opacity-60"
-                        >
-                          <option value="viewer">viewer</option>
-                          <option value="analyst">analyst</option>
-                          <option value="admin">admin</option>
-                        </select>
-                      </td>
+                      <option value="viewer">viewer (read-only)</option>
+                      <option value="analyst">analyst (CSV + rules)</option>
+                      <option value="admin">admin (full access)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={addingUser}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white cursor-pointer"
+                    >
+                      {addingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {addingUser ? "Adding..." : "Create Account"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Users Table */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm min-w-[460px]">
+                  <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
+                        User
+                      </th>
+                      <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold whitespace-nowrap">
+                        Email
+                      </th>
+                      <th className="px-3 sm:px-4 py-2.5 sm:py-3 font-semibold text-right whitespace-nowrap">
+                        Role
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {users.map((u) => (
+                      <tr
+                        key={u.id}
+                        className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50"
+                      >
+                        <td className="px-3 sm:px-4 py-2.5 sm:py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                          {u.username || "—"}
+                        </td>
+                        <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-slate-600 dark:text-slate-400 font-mono text-xs whitespace-nowrap">
+                          {u.email}
+                        </td>
+                        <td className="px-3 sm:px-4 py-2.5 sm:py-3 text-right whitespace-nowrap">
+                          <select
+                            value={u.role}
+                            disabled={savingKey === `user:${u.id}`}
+                            onChange={(e) =>
+                              handleRoleChange(u.id, e.target.value, u.role)
+                            }
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-400 focus:outline-none cursor-pointer disabled:opacity-60"
+                          >
+                            <option value="viewer">viewer</option>
+                            <option value="analyst">analyst</option>
+                            <option value="admin">admin</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : logs.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">

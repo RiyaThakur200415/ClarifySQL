@@ -101,12 +101,10 @@ def _seed_org_permissions(cur, pg: bool, p: str, org_id: int) -> None:
 def _ensure_org_columns_and_constraints(cur, pg: bool) -> None:
     """Safely upgrade existing single-tenant tables to multi-tenant with org_id DEFAULT 1."""
     if pg:
-        # Postgres supports IF NOT EXISTS on ADD COLUMN natively
         cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
         cur.execute("ALTER TABLE role_permissions ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
         cur.execute("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS org_id INTEGER NOT NULL DEFAULT 1")
 
-        # Upgrade role_permissions unique rule from (role, table_name) to (org_id, role, table_name)
         cur.execute(
             """
             DO $$
@@ -139,7 +137,6 @@ def _ensure_org_columns_and_constraints(cur, pg: bool) -> None:
             except sqlite3.OperationalError:
                 pass
 
-        # Rebuild SQLite role_permissions only if org_id column is missing
         cur.execute("PRAGMA table_info(role_permissions)")
         cols = {row[1] for row in cur.fetchall()}
         if "org_id" not in cols:
@@ -166,7 +163,7 @@ def _ensure_org_columns_and_constraints(cur, pg: bool) -> None:
 
 
 def init_auth_db() -> None:
-    """Create organizations, users, role_permissions, and audit_logs tables and seed defaults."""
+    """Create organizations, users, role_permissions, audit_logs, and shared_queries tables."""
     pg = is_postgres()
     p = _ph()
     id_col = "SERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
@@ -186,7 +183,6 @@ def init_auth_db() -> None:
         """
     )
 
-    # Ensure default Demo Corp workspace exists so existing demo accounts stay valid
     cur.execute(
         f"SELECT id FROM organizations WHERE join_code = {p}",
         (DEFAULT_ORG_JOIN_CODE,),
@@ -214,7 +210,7 @@ def init_auth_db() -> None:
         )
         default_org_id = cur.lastrowid
 
-    # 2. Users table (now linked to an organization via org_id)
+    # 2. Users table (linked to an organization via org_id)
     cur.execute(
         f"""
         CREATE TABLE IF NOT EXISTS users (
@@ -229,7 +225,7 @@ def init_auth_db() -> None:
         """
     )
 
-    # 3. Role permissions table (now isolated per org_id)
+    # 3. Role permissions table (isolated per org_id)
     cur.execute(
         f"""
         CREATE TABLE IF NOT EXISTS role_permissions (
@@ -243,7 +239,7 @@ def init_auth_db() -> None:
         """
     )
 
-    # 4. Audit logs table (now isolated per org_id)
+    # 4. Audit logs table (isolated per org_id)
     cur.execute(
         f"""
         CREATE TABLE IF NOT EXISTS audit_logs (
@@ -259,6 +255,19 @@ def init_auth_db() -> None:
             latency_ms INTEGER,
             retries INTEGER NOT NULL DEFAULT 0,
             error_message TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    # 5. Workspace-scoped shared queries so teammates can share saved prompts
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS shared_queries (
+            id {id_col},
+            org_id INTEGER NOT NULL DEFAULT 1,
+            question TEXT NOT NULL,
+            shared_by TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL
         )
         """
@@ -288,7 +297,7 @@ def init_auth_db() -> None:
 
     conn.commit()
     conn.close()
-    print(f"[auth] Initialized {'PostgreSQL (Neon)' if pg else 'SQLite (local)'} database (multi-tenant ready).")
+    print(f"[auth] Initialized {'PostgreSQL (Neon)' if pg else 'SQLite (local)'} database (multi-tenant + sharing ready).")
 
 
 def create_organization(name: str) -> dict:
@@ -306,7 +315,6 @@ def create_organization(name: str) -> dict:
     conn = get_auth_conn()
     cur = conn.cursor()
 
-    # Generate a unique join code (retry on unlikely collision)
     join_code = generate_join_code(clean_name)
     for _ in range(5):
         cur.execute(f"SELECT id FROM organizations WHERE join_code = {p}", (join_code,))
@@ -674,3 +682,66 @@ def get_recent_audit_logs(limit: int = 50, org_id: int = 1) -> list[dict]:
     rows = [dict(row) for row in cur.fetchall()]
     conn.close()
     return rows
+
+
+def get_shared_queries(org_id: int = 1) -> list[dict]:
+    """Fetch all queries shared within the given workspace."""
+    p = _ph()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(
+        f"""
+        SELECT id, question, shared_by, created_at
+        FROM shared_queries
+        WHERE org_id = {p}
+        ORDER BY id DESC
+        """,
+        (org_id,),
+    )
+    rows = [dict(row) for row in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def add_shared_query(question: str, shared_by: str, org_id: int = 1) -> dict:
+    """Share a query with everyone inside the same workspace."""
+    p = _ph()
+    now = datetime.now(timezone.utc).isoformat()
+    clean_q = question.strip()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    if is_postgres():
+        cur.execute(
+            f"""
+            INSERT INTO shared_queries (org_id, question, shared_by, created_at)
+            VALUES ({p}, {p}, {p}, {p})
+            RETURNING id
+            """,
+            (org_id, clean_q, shared_by, now),
+        )
+        qid = cur.fetchone()["id"]
+    else:
+        cur.execute(
+            f"""
+            INSERT INTO shared_queries (org_id, question, shared_by, created_at)
+            VALUES ({p}, {p}, {p}, {p})
+            """,
+            (org_id, clean_q, shared_by, now),
+        )
+        qid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return {"id": qid, "question": clean_q, "shared_by": shared_by, "created_at": now}
+
+
+def delete_shared_query(query_id: int, org_id: int = 1) -> None:
+    """Delete a shared query strictly inside the user's own workspace."""
+    p = _ph()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(
+        f"DELETE FROM shared_queries WHERE id = {p} AND org_id = {p}",
+        (query_id, org_id),
+    )
+    conn.commit()
+    conn.close()

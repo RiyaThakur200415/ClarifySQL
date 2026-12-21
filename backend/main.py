@@ -11,10 +11,12 @@ from pydantic import BaseModel
 
 from auth import (
     DEFAULT_ORG_NAME,
+    add_shared_query,
     check_sql_table_permissions,
     create_access_token,
     create_organization,
     create_user,
+    delete_shared_query,
     get_all_table_permissions,
     get_all_users,
     get_blocked_tables_for_role,
@@ -22,6 +24,7 @@ from auth import (
     get_organization_by_id,
     get_organization_by_join_code,
     get_recent_audit_logs,
+    get_shared_queries,
     get_user_by_email,
     init_auth_db,
     log_audit_event,
@@ -112,6 +115,17 @@ class PermissionUpdateRequest(BaseModel):
 
 class UserRoleUpdateRequest(BaseModel):
     role: str
+
+
+class AddTeammateRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+    role: str = "viewer"
+
+
+class SharedQueryRequest(BaseModel):
+    question: str
 
 
 class AskRequest(BaseModel):
@@ -240,11 +254,9 @@ def register(req: RegisterRequest):
         )
 
     if org_name_input:
-        # Creator of a new workspace becomes its admin
         org = create_organization(org_name_input)
         role = "admin"
     elif join_code_input:
-        # Users joining via invite code start as viewer
         org = get_organization_by_join_code(join_code_input)
         if not org:
             raise HTTPException(
@@ -253,7 +265,6 @@ def register(req: RegisterRequest):
             )
         role = "viewer"
     else:
-        # Backward-compatible fallback to default Demo Corp workspace
         org = get_organization_by_id(1) or {
             "id": 1,
             "name": DEFAULT_ORG_NAME,
@@ -336,7 +347,12 @@ def list_permissions(current_user: dict = Depends(require_role("admin"))):
     org = get_organization_by_id(org_id)
     return {
         "matrix": matrix,
-        "workspace": org or {"id": org_id, "name": current_user.get("org_name", DEFAULT_ORG_NAME), "join_code": ""},
+        "workspace": org
+        or {
+            "id": org_id,
+            "name": current_user.get("org_name", DEFAULT_ORG_NAME),
+            "join_code": "",
+        },
     }
 
 
@@ -360,8 +376,47 @@ def list_users(current_user: dict = Depends(require_role("admin"))):
     org = get_organization_by_id(org_id)
     return {
         "users": get_all_users(org_id=org_id),
-        "workspace": org or {"id": org_id, "name": current_user.get("org_name", DEFAULT_ORG_NAME), "join_code": ""},
+        "workspace": org
+        or {
+            "id": org_id,
+            "name": current_user.get("org_name", DEFAULT_ORG_NAME),
+            "join_code": "",
+        },
     }
+
+
+@app.post("/admin/users")
+def add_teammate(
+    req: AddTeammateRequest,
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Allow an Admin to directly add a teammate into their own workspace."""
+    username = req.username.strip()
+    email = req.email.strip().lower()
+    if not username or not email or len(req.password) < 6:
+        raise HTTPException(
+            status_code=400,
+            detail="Username, valid email, and password (6+ chars) are required.",
+        )
+    if req.role not in ("viewer", "analyst", "admin"):
+        raise HTTPException(
+            status_code=400,
+            detail="Role must be 'viewer', 'analyst', or 'admin'.",
+        )
+    if get_user_by_email(email):
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists.",
+        )
+
+    user = create_user(
+        username,
+        email,
+        req.password,
+        req.role,
+        org_id=current_user["org_id"],
+    )
+    return {"status": "created", "user": user}
 
 
 @app.patch("/admin/users/{user_id}/role")
@@ -386,6 +441,41 @@ def list_audit_logs(
 ):
     safe_limit = max(1, min(limit, 200))
     return {"logs": get_recent_audit_logs(safe_limit, org_id=current_user["org_id"])}
+
+
+@app.get("/queries/shared")
+def list_shared_queries(current_user: dict = Depends(get_current_user)):
+    """List queries shared by teammates inside the caller's workspace."""
+    return {"queries": get_shared_queries(org_id=current_user["org_id"])}
+
+
+@app.post("/queries/shared")
+def share_query(
+    req: SharedQueryRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Share a query with everyone inside the caller's workspace."""
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Query text cannot be empty.")
+
+    shared_by = current_user.get("username") or current_user["email"]
+    saved = add_shared_query(
+        question=question,
+        shared_by=shared_by,
+        org_id=current_user["org_id"],
+    )
+    return {"status": "shared", "query": saved}
+
+
+@app.delete("/queries/shared/{query_id}")
+def remove_shared_query(
+    query_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    """Delete a shared query strictly inside the caller's workspace."""
+    delete_shared_query(query_id, org_id=current_user["org_id"])
+    return {"status": "deleted", "id": query_id}
 
 
 @app.get("/schema")
@@ -464,7 +554,6 @@ async def transcribe_voice(
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio file too large (max 5 MB).")
 
-    # Strip codec suffix (e.g., "audio/webm;codecs=opus" -> "audio/webm")
     mime_type = (file.content_type or "audio/webm").split(";")[0].lower()
     if mime_type not in ALLOWED_AUDIO_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported audio format: {mime_type}")
