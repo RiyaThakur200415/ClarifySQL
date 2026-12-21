@@ -366,3 +366,50 @@ def check_sql_table_permissions(sql: str, role: str) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Access denied: '{role}' role cannot query restricted tables ({', '.join(sorted(blocked))}).",
         )
+
+
+def get_all_users() -> list[dict]:
+    """Return all registered accounts without exposing password hashes."""
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, username, email, role, created_at FROM users ORDER BY id ASC"
+    )
+    rows = [dict(row) for row in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def update_user_role(user_id: int, new_role: str) -> None:
+    """Change a user's role in Postgres/SQLite."""
+    if new_role not in ("viewer", "analyst", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Role must be 'viewer', 'analyst', or 'admin'.",
+        )
+    p = _ph()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(f"UPDATE users SET role = {p} WHERE id = {p}", (new_role, user_id))
+    conn.commit()
+    conn.close()
+
+
+def get_recent_audit_logs(limit: int = 50) -> list[dict]:
+    """Fetch the most recent SQL executions and blocked RBAC attempts."""
+    p = _ph()
+    conn = get_auth_conn()
+    cur = conn.cursor()
+    cur.execute(
+        f"""
+        SELECT id, user_email, user_role, question, sql_query,
+               status, row_count, latency_ms, retries, error_message, created_at
+        FROM audit_logs
+        ORDER BY id DESC
+        LIMIT {p}
+        """,
+        (limit,),
+    )
+    rows = [dict(row) for row in cur.fetchall()]
+    conn.close()
+    return rows

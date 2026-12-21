@@ -14,13 +14,16 @@ from auth import (
     create_access_token,
     create_user,
     get_all_table_permissions,
+    get_all_users,
     get_blocked_tables_for_role,
     get_current_user,
+    get_recent_audit_logs,
     get_user_by_email,
     init_auth_db,
     log_audit_event,
     require_role,
     set_table_permission,
+    update_user_role,
     verify_password,
 )
 from db.csv_loader import import_csv_to_sqlite
@@ -97,6 +100,10 @@ class PermissionUpdateRequest(BaseModel):
     role: str
     table_name: str
     allowed: bool
+
+
+class UserRoleUpdateRequest(BaseModel):
+    role: str
 
 
 class AskRequest(BaseModel):
@@ -272,6 +279,35 @@ def update_permission(
         "table_name": req.table_name,
         "allowed": req.allowed,
     }
+
+
+@app.get("/admin/users")
+def list_users(current_user: dict = Depends(require_role("admin"))):
+    return {"users": get_all_users()}
+
+
+@app.patch("/admin/users/{user_id}/role")
+def change_user_role(
+    user_id: int,
+    req: UserRoleUpdateRequest,
+    current_user: dict = Depends(require_role("admin")),
+):
+    if user_id == current_user["id"] and req.role != "admin":
+        raise HTTPException(
+            status_code=400,
+            detail="Admins cannot demote their own account.",
+        )
+    update_user_role(user_id, req.role)
+    return {"status": "updated", "user_id": user_id, "role": req.role}
+
+
+@app.get("/admin/audit-logs")
+def list_audit_logs(
+    limit: int = 50,
+    current_user: dict = Depends(require_role("admin")),
+):
+    safe_limit = max(1, min(limit, 200))
+    return {"logs": get_recent_audit_logs(safe_limit)}
 
 
 @app.get("/schema")
